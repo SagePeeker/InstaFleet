@@ -1,0 +1,44 @@
+# Build outputs & published binaries
+bin/
+obj/
+build/
+publish/
+dist/
+installer/app/
+*.pdb
+*.exe
+*.dll
+*.apk
+*.aab
+*.zip
+
+# Keystores, certificates & secrets (NEVER commit)
+*.jks
+*.keystore
+*.pfx
+*.p12
+*.key
+*.pem
+local.properties
+.env
+.env.*
+
+# Runtime user state & sync files
+state.json
+state.json.*
+*.ifsync
+overlay_cache/
+*.tmp
+*.bak
+*.log
+
+# IDE / OS metadata
+.vs/
+.vscode/
+.idea/
+*.iml
+*.user
+*.suo
+.gradle/
+Thumbs.db
+.DS_Store

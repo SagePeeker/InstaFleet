@@ -1,0 +1,167 @@
+<Window x:Class="InstaFleet.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:InstaFleet.App.Views"
+        Title="InstaFleet — Multi-Account Instagram Manager"
+        Width="1360" Height="840"
+        MinWidth="1060" MinHeight="680"
+        WindowStartupLocation="CenterScreen"
+        Icon="/Assets/instafleet.ico"
+        Background="{StaticResource BgCanvas}">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="228" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- LEFT SIDEBAR -->
+        <Border Grid.Column="0" Background="{StaticResource BgSidebar}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,0,1,0">
+            <DockPanel Margin="14,18,14,14">
+                <!-- Brand Header -->
+                <StackPanel DockPanel.Dock="Top" Margin="4,0,4,18">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource BrandGradient}">
+                            <TextBlock Text="IF" FontSize="14" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="InstaFleet" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" />
+                            <TextBlock Text="Official Graph API" FontSize="10.5" Foreground="{StaticResource TextMuted}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Border Margin="0,12,0,0" Background="#16212C" BorderBrush="#26405A" BorderThickness="1" CornerRadius="6" Padding="8,4">
+                        <TextBlock Text="{Binding ModeBadgeText}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource TealBrush}" HorizontalAlignment="Center" />
+                    </Border>
+                </StackPanel>
+
+                <!-- Bottom Info Footer -->
+                <Border DockPanel.Dock="Bottom" Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,12,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Lightweight Native Mode" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                        <TextBlock Text="{Binding MemoryDisplay}" FontSize="11" Foreground="{StaticResource SuccessBrush}" Margin="0,2,0,0" />
+                        <TextBlock Text="Tokens: Windows DPAPI" FontSize="10.5" Foreground="{StaticResource TextMuted}" Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Navigation Stack -->
+                <StackPanel>
+                    <TextBlock Text="WORKSPACE" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" Margin="12,0,0,6" />
+                    <RadioButton Style="{StaticResource NavButton}" GroupName="Nav" IsChecked="{Binding IsOverviewPage}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="◈" Margin="0,0,10,0" FontSize="13" />
+                            <TextBlock Text="Dashboard" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavButton}" GroupName="Nav" IsChecked="{Binding IsAccountsPage}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="◎" Margin="0,0,10,0" FontSize="13" />
+                            <TextBlock Text="Accounts" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavButton}" GroupName="Nav" IsChecked="{Binding IsPublisherPage}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="⊕" Margin="0,0,10,0" FontSize="13" />
+                            <TextBlock Text="Bulk Publisher" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavButton}" GroupName="Nav" IsChecked="{Binding IsEditPage}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="✎" Margin="0,0,10,0" FontSize="13" />
+                            <TextBlock Text="Edit &amp; Drafts" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavButton}" GroupName="Nav" IsChecked="{Binding IsJobMonitorPage}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="☰" Margin="0,0,10,0" FontSize="13" />
+                            <TextBlock Text="Job Monitor" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavButton}" GroupName="Nav" IsChecked="{Binding IsInteractionsPage}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="✦" Margin="0,0,10,0" FontSize="13" />
+                            <TextBlock Text="Views &amp; Comments" />
+                        </StackPanel>
+                    </RadioButton>
+
+                    <TextBlock Text="SYSTEM" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" Margin="12,18,0,6" />
+                    <RadioButton Style="{StaticResource NavButton}" GroupName="Nav" IsChecked="{Binding IsSettingsPage}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="⚙" Margin="0,0,10,0" FontSize="13" />
+                            <TextBlock Text="Settings &amp; Logs" />
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- MAIN WORKSPACE -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="28" />
+            </Grid.RowDefinitions>
+
+            <!-- Top Toast / Busy Banner -->
+            <StackPanel Grid.Row="0">
+                <!-- Toast Notification -->
+                <Border Margin="20,10,20,0" CornerRadius="8" Padding="12,8" BorderThickness="1"
+                        Visibility="{Binding ToastMessage, Converter={StaticResource NotEmptyToVis}}">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="#14291E" />
+                            <Setter Property="BorderBrush" Value="{StaticResource SuccessBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ToastIsError}" Value="True">
+                                    <Setter Property="Background" Value="#2D1619" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="✕" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextSecondary}"
+                                Cursor="Hand" Padding="6,0" Command="{Binding DismissToastCommand}" />
+                        <TextBlock Text="{Binding ToastMessage}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
+
+                <!-- Busy Indicator Bar -->
+                <Border Margin="20,8,20,0" CornerRadius="6" Background="#162233" BorderBrush="{StaticResource InfoBrush}" BorderThickness="1" Padding="12,6"
+                        Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="⟳" FontSize="13" Foreground="{StaticResource InfoBrush}" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding BusyLabel}" FontSize="12" Foreground="{StaticResource InfoBrush}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Active View Host -->
+            <Grid Grid.Row="1" Margin="20,16,20,12">
+                <views:OverviewView Visibility="{Binding IsOverviewPage, Converter={StaticResource BoolToVis}}" />
+                <views:AccountsView Visibility="{Binding IsAccountsPage, Converter={StaticResource BoolToVis}}" />
+                <views:BulkPublisherView Visibility="{Binding IsPublisherPage, Converter={StaticResource BoolToVis}}" />
+                <views:BulkEditView Visibility="{Binding IsEditPage, Converter={StaticResource BoolToVis}}" />
+                <views:JobMonitorView Visibility="{Binding IsJobMonitorPage, Converter={StaticResource BoolToVis}}" />
+                <views:InteractionsView Visibility="{Binding IsInteractionsPage, Converter={StaticResource BoolToVis}}" />
+                <views:SettingsView Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVis}}" />
+            </Grid>
+
+            <!-- Bottom Status Bar -->
+            <Border Grid.Row="2" Background="{StaticResource BgSidebar}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="18,0">
+                <DockPanel VerticalAlignment="Center">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <TextBlock Text="{Binding LastSavedDisplay}" FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,0,16,0" />
+                        <TextBlock Text="{Binding MemoryDisplay}" FontSize="11" Foreground="{StaticResource TextSecondary}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="API: " FontSize="11" Foreground="{StaticResource TextMuted}" />
+                        <TextBlock Text="{Binding Settings.GraphApiVersion}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" Margin="0,0,16,0" />
+                        <TextBlock Text="Store: " FontSize="11" Foreground="{StaticResource TextMuted}" />
+                        <TextBlock Text="{Binding StateFilePath}" FontSize="11" Foreground="{StaticResource TextMuted}" TextTrimming="CharacterEllipsis" MaxWidth="480" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

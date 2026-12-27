@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>InstaFleet</AssemblyName>
+    <RootNamespace>InstaFleet.App</RootNamespace>
+    <Version>2.0.0</Version>
+    <Product>InstaFleet</Product>
+    <ApplicationIcon>Assets\instafleet.ico</ApplicationIcon>
+    <Description>Lightweight Windows desktop manager for multiple Instagram Business/Creator accounts via official Meta Graph API.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\instafleet.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\InstaFleet.Core\InstaFleet.Core.csproj" />
+  </ItemGroup>
+</Project>
