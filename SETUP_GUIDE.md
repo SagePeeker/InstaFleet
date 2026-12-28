@@ -1,4 +1,4 @@
-# InstaFleet v2.2.0 — Easy Self-Setup Guide
+# InstaFleet v2.3.0 — Easy Self-Setup Guide
 
 Follow this 5-minute guide to install and set up **InstaFleet** on your own PC and Android phone — no coding required.
 
@@ -8,10 +8,10 @@ Follow this 5-minute guide to install and set up **InstaFleet** on your own PC a
 
 ## 1. Install on Windows (No Runtime Needed)
 
-1. Unzip **`InstaFleet-Windows-Setup-v2.2.0.zip`**.
+1. Unzip **`InstaFleet-Windows-Setup-v2.3.0.zip`**.
 2. Double-click **`Setup-InstaFleet.cmd`** *(no administrator rights needed)*.
-   - It installs InstaFleet to `%LocalAppData%\Programs\InstaFleet`, adds Desktop & Start Menu shortcuts, and asks if you'd like to install **FFmpeg** (only needed to burn video frames/overlays onto MP4 Reels & Videos).
-3. Launch **InstaFleet** — the **Easy Setup Wizard** opens automatically! *(You can re-open it anytime from **★ Setup Wizard** in the left sidebar.)*
+   - It **automatically backs up existing accounts** (`%LocalAppData%\InstaFleet\backups\`) before upgrading, installs InstaFleet to `%LocalAppData%\Programs\InstaFleet`, adds Desktop & Start Menu shortcuts, and asks if you'd like to install **FFmpeg** (only needed to burn video frames/overlays onto MP4 Reels & Videos).
+3. Launch **InstaFleet** — the interactive **Easy Setup Wizard** lets you choose **Meta Unified Login** (recommended), **Classic Facebook Page Login**, **Instagram Login**, or **Already Have Tokens**. *(Upgrading later always preserves all connected accounts in `%LocalAppData%\InstaFleet\state.json`!)*
 
 *(Prefer portable mode? Just run `app\InstaFleet.exe` directly — nothing else required.)*
 

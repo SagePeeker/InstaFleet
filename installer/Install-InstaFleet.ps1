@@ -7,7 +7,7 @@
 )
 
 $ErrorActionPreference = "Stop"
-$Version = "2.2.0"
+$Version = "2.3.0"
 $AppName = "InstaFleet"
 $ScriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $PayloadDir = Join-Path $ScriptRoot "app"
@@ -16,8 +16,32 @@ if (-not (Test-Path (Join-Path $PayloadDir "InstaFleet.exe"))) {
     throw "Installer payload missing: $(Join-Path $PayloadDir 'InstaFleet.exe')"
 }
 
-# Stop running InstaFleet cleanly before updating files.
+# Stop running InstaFleet cleanly before updating binaries.
 Get-Process -Name "InstaFleet" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 300
+
+# UPGRADE SAFETY: Automatically back up existing user data (%LOCALAPPDATA%\InstaFleet\state.json)
+# before installing/upgrading the application binary. Never overwrite or delete user accounts!
+$DataDir = Join-Path $env:LOCALAPPDATA "InstaFleet"
+$StateFile = Join-Path $DataDir "state.json"
+$BackupNote = ""
+if (Test-Path $StateFile) {
+    $BackupsDir = Join-Path $DataDir "backups"
+    New-Item -ItemType Directory -Force -Path $BackupsDir | Out-Null
+    $Stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMdd_HHmmss")
+    $BakFile = Join-Path $BackupsDir "state_pre_install_v${Version}_$Stamp.json"
+    Copy-Item -Path $StateFile -Destination $BakFile -Force
+    try {
+        $oldState = Get-Content $StateFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $accCount = @($oldState.accounts).Count
+        if ($accCount -eq 0 -and $null -ne $oldState.Accounts) { $accCount = @($oldState.Accounts).Count }
+        $BackupNote = "Preserved $accCount existing connected account(s) (backup: $(Split-Path $BakFile -Leaf))."
+    } catch {
+        $BackupNote = "Backed up existing state.json to $(Split-Path $BakFile -Leaf)."
+    }
+    # Keep newest 10 snapshots
+    Get-ChildItem $BackupsDir -Filter "state_*.json" | Sort-Object LastWriteTimeUtc -Descending | Select-Object -Skip 10 | Remove-Item -Force -ErrorAction SilentlyContinue
+}
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Copy-Item -Path (Join-Path $PayloadDir "*") -Destination $InstallDir -Recurse -Force
@@ -71,6 +95,7 @@ if (-not $Quiet) {
     Write-Host ""
     Write-Host "Installed $AppName v$Version (self-contained, no .NET runtime needed) to:" -ForegroundColor Green
     Write-Host "  $InstallDir"
+    if ($BackupNote) { Write-Host "  $BackupNote" -ForegroundColor Cyan }
     if (-not $NoShortcuts) { Write-Host "Shortcuts created on Desktop and Start Menu." }
     if (-not $NoRegistry) { Write-Host "Registered in Windows Installed Apps (per-user, no admin required)." }
     Write-Host "Android APK (if bundled): $(Join-Path $ScriptRoot 'android\InstaFleet.apk')"
@@ -92,5 +117,5 @@ if (-not $Quiet) {
     }
 
     Write-Host ""
-    Write-Host "Tip: Launch InstaFleet from your Desktop — the Easy Setup Wizard opens automatically!" -ForegroundColor Cyan
+    Write-Host "Tip: Launch InstaFleet from your Desktop — your accounts & settings are kept intact!" -ForegroundColor Cyan
 }

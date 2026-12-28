@@ -172,6 +172,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string LastSavedDisplay { get => _lastSavedDisplay; set => SetProperty(ref _lastSavedDisplay, value); }
 
     public string StateFilePath => _store.FilePath;
+    public int ConnectedAccountCount => _state.Accounts.Count;
+    public string ConnectedAccountsPreview
+    {
+        get
+        {
+            var names = _state.Accounts.Take(3).Select(a => a.Handle).ToList();
+            if (names.Count == 0) return "none yet";
+            return _state.Accounts.Count > 3 ? string.Join(", ", names) + $" +{_state.Accounts.Count - 3} more" : string.Join(", ", names);
+        }
+    }
+    public string CurrentAppVersion => System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "2.3.0";
+    public string UpgradeSafetyDisplay => $"Upgrades preserve all {_state.Accounts.Count} account(s) separately in state.json (auto-backup before upgrade).";
 
     public string ModeBadgeText
     {
@@ -842,6 +854,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand InstallFfmpegCommand { get; private set; } = null!;
     public RelayCommand OpenSetupWizardCommand { get; private set; } = null!;
     public RelayCommand OpenSetupGuideCommand { get; private set; } = null!;
+    public RelayCommand CreateBackupCommand { get; private set; } = null!;
+    public RelayCommand OpenBackupsFolderCommand { get; private set; } = null!;
 
     public bool ShouldShowSetupWizardOnStartup =>
         !_state.Settings.HasCompletedSetupWizard &&
@@ -933,6 +947,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             dlg.ShowDialog();
         });
         OpenSetupGuideCommand = new RelayCommand(OpenSetupGuide);
+        CreateBackupCommand = new RelayCommand(() =>
+        {
+            var p = CreateManualBackup("manual");
+            ShowToast(p is null ? "Nothing to back up yet." : $"Backup saved: {Path.GetFileName(p)}", p is null);
+        });
+        OpenBackupsFolderCommand = new RelayCommand(() =>
+        {
+            Directory.CreateDirectory(_store.BackupsDirectory);
+            Process.Start(new ProcessStartInfo("explorer.exe", _store.BackupsDirectory) { UseShellExecute = true });
+        });
         ApplySmartVariationPresetCommand = new RelayCommand(() =>
         {
             PostVariationEngine.ApplySmartPreset(VariationConfig);
@@ -984,6 +1008,34 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         _state = await _store.LoadAsync();
 
+        // Auto-snapshot existing data whenever upgrading to a newer version so accounts are ALWAYS safe!
+        var appVer = CurrentAppVersion;
+        var upgraded = false;
+        if (!string.IsNullOrWhiteSpace(_state.LastAppVersion) &&
+            !string.Equals(_state.LastAppVersion, appVer, StringComparison.OrdinalIgnoreCase) &&
+            _state.Accounts.Count > 0)
+        {
+            _store.CreateSnapshotBackup($"before_v{appVer}");
+            AddAudit(AuditLevel.Success, "Upgrade", "", "",
+                $"Upgraded cleanly from v{_state.LastAppVersion} → v{appVer}. Preserved {_state.Accounts.Count} connected account(s) with backup snapshot.");
+            upgraded = true;
+        }
+        if (!string.Equals(_state.LastAppVersion, appVer, StringComparison.OrdinalIgnoreCase))
+        {
+            _state.LastAppVersion = appVer;
+            upgraded = true;
+        }
+
+        // Auto-heal accidental Graph API version typos (e.g. 'kv27.0' -> 'v27.0')!
+        var normalizedVer = OAuthLoginHelper.NormalizeGraphApiVersion(_state.Settings.GraphApiVersion, throwOnInvalid: false);
+        if (!string.Equals(_state.Settings.GraphApiVersion?.Trim(), normalizedVer, StringComparison.Ordinal))
+        {
+            AddAudit(AuditLevel.Warning, "Settings", "", "",
+                $"Auto-corrected invalid Graph API Version '{_state.Settings.GraphApiVersion}' → '{normalizedVer}'.");
+            _state.Settings.GraphApiVersion = normalizedVer;
+            upgraded = true;
+        }
+
         // Any campaign left Running when the app previously exited becomes Paused cleanly so user can resume safely.
         var recovered = 0;
         foreach (var c in _state.Campaigns.Where(c => c.Status == CampaignStatus.Running))
@@ -1019,7 +1071,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _state.Settings.EncryptedSyncCode = _protector.Protect(_activeSyncCode);
             await SaveStateAsync();
         }
-        else if (purgedDemo || recovered > 0)
+        else if (purgedDemo || recovered > 0 || upgraded)
         {
             if (recovered > 0)
                 AddAudit(AuditLevel.Warning, "Recovery", "", "", $"Recovered {recovered} interrupted campaign(s) cleanly as Paused.");
@@ -1075,6 +1127,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         RefreshOverviewKpis();
         OnPropertyChanged(nameof(ModeBadgeText));
+        OnPropertyChanged(nameof(ConnectedAccountCount));
+        OnPropertyChanged(nameof(ConnectedAccountsPreview));
+        OnPropertyChanged(nameof(UpgradeSafetyDisplay));
         OnPropertyChanged(nameof(SelectedAccountCount));
         OnPropertyChanged(nameof(PublisherSelectedCount));
         OnPropertyChanged(nameof(MetaAppSecretStatus));
@@ -1521,6 +1576,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _http, provider, plaintextToken, _state.Settings.GraphApiVersion, CancellationToken.None);
     }
 
+    public async Task SaveOAuthHintsAsync(string unifiedConfigId, string customRedirectUri)
+    {
+        _state.Settings.UnifiedLoginConfigId = unifiedConfigId.Trim();
+        _state.Settings.CustomOAuthRedirectUri = customRedirectUri.Trim();
+        await SaveStateAsync();
+    }
+
     public async Task<int> SignInViaBrowserOAuthAsync(AuthProvider provider, string group, Action<string> onStatus, CancellationToken ct)
     {
         var isIg = provider == AuthProvider.InstagramLoginGraph;
@@ -1540,7 +1602,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         var redirectUri = OAuthLoginHelper.GetRedirectUri(_state.Settings.OAuthCallbackPort);
         var state = OAuthLoginHelper.GenerateCsrfState();
-        var authUrl = OAuthLoginHelper.BuildAuthorizeUrl(provider, appId, redirectUri, state, _state.Settings.GraphApiVersion);
+        var authUrl = OAuthLoginHelper.BuildAuthorizeUrl(provider, appId, redirectUri, state, _state.Settings.GraphApiVersion, _state.Settings.UnifiedLoginConfigId);
 
         onStatus("Opening official Instagram/Meta login in your browser — enter username, password & 2FA there...");
         var callbackTask = OAuthLoginHelper.WaitForCallbackCodeAsync(_state.Settings.OAuthCallbackPort, state, TimeSpan.FromMinutes(3), ct);
@@ -1949,6 +2011,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     // ==================== SETTINGS & DEMO CONTROLS ====================
     private async Task SaveSettingsAsync()
     {
+        _state.Settings.GraphApiVersion = OAuthLoginHelper.NormalizeGraphApiVersion(_state.Settings.GraphApiVersion, throwOnInvalid: true);
         if (!string.IsNullOrWhiteSpace(MetaAppSecretInput))
         {
             _state.Settings.EncryptedMetaAppSecret = _protector.Protect(MetaAppSecretInput.Trim());
@@ -2151,8 +2214,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public async Task SaveWizardAppCredentialsAsync(string igAppId, string igSecret, string fbAppId, string fbSecret)
+    public async Task SaveWizardAppCredentialsAsync(
+        string igAppId, string igSecret,
+        string fbAppId, string fbSecret,
+        string? graphApiVersion = null,
+        string? unifiedConfigId = null,
+        string? customRedirectUri = null)
     {
+        if (!string.IsNullOrWhiteSpace(graphApiVersion))
+            _state.Settings.GraphApiVersion = OAuthLoginHelper.NormalizeGraphApiVersion(graphApiVersion, throwOnInvalid: true);
+        if (unifiedConfigId is not null) _state.Settings.UnifiedLoginConfigId = unifiedConfigId.Trim();
+        if (!string.IsNullOrWhiteSpace(customRedirectUri)) _state.Settings.CustomOAuthRedirectUri = customRedirectUri.Trim();
         if (!string.IsNullOrWhiteSpace(igAppId)) _state.Settings.InstagramAppId = igAppId.Trim();
         if (!string.IsNullOrWhiteSpace(igSecret)) _state.Settings.EncryptedInstagramAppSecret = _protector.Protect(igSecret.Trim());
         if (!string.IsNullOrWhiteSpace(fbAppId)) _state.Settings.MetaAppId = fbAppId.Trim();
@@ -2162,6 +2234,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(InstagramAppSecretStatus));
         await SaveStateAsync();
     }
+
+    public async Task SavePreferredSetupModeAsync(string mode)
+    {
+        _state.Settings.PreferredSetupMode = mode;
+        await SaveStateAsync();
+    }
+
+    public string? CreateManualBackup(string reason = "manual") => _store.CreateSnapshotBackup(reason);
 
     public async Task MarkSetupWizardCompletedAsync(bool completed)
     {
@@ -2281,6 +2361,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 RefreshOverviewKpis();
                 OnPropertyChanged(nameof(ModeBadgeText));
+        OnPropertyChanged(nameof(ConnectedAccountCount));
+        OnPropertyChanged(nameof(ConnectedAccountsPreview));
+        OnPropertyChanged(nameof(UpgradeSafetyDisplay));
             }
         });
     }

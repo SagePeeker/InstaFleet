@@ -3,6 +3,7 @@ namespace InstaFleet.Core.Models;
 public sealed class DatabaseState
 {
     public int SchemaVersion { get; set; } = 2;
+    public string LastAppVersion { get; set; } = string.Empty;
     public DateTimeOffset LastSavedAt { get; set; } = DateTimeOffset.UtcNow;
     public AppSettings Settings { get; set; } = new();
     public List<InstagramAccount> Accounts { get; set; } = [];

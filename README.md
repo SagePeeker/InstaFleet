@@ -5,9 +5,9 @@ A lightweight, open-source multi-account **Instagram Business & Creator** manage
 ## Downloads
 
 Pre-built binaries are attached under [**Releases**](../../releases):
-- **`InstaFleet-Windows-Setup-v2.2.0.zip`** — 1-click Windows installer (`Setup-InstaFleet.cmd`, self-contained `InstaFleet.exe`, `SETUP_GUIDE.md`, and `android/InstaFleet.apk`, optional FFmpeg install prompt).
-- **`InstaFleet.exe`** — Standalone single-file Windows 10/11 (x64) executable (no `.NET` runtime install required; includes built-in **Easy Setup Wizard**).
-- **`InstaFleet.apk`** — Signed Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35` / Android 15).
+- **`InstaFleet-Windows-Setup-v2.3.0.zip`** — Upgrade-safe 1-click Windows installer (`Setup-InstaFleet.cmd`, self-contained `InstaFleet.exe`, `SETUP_GUIDE.md`, and `android/InstaFleet.apk`; auto-backs up existing accounts and offers optional FFmpeg install).
+- **`InstaFleet.exe`** — Standalone single-file Windows 10/11 (x64) executable (no `.NET` runtime install required; interactive **Easy Setup Wizard**, Meta **v27.0 Unified Login**, automatic upgrade backups, and Graph API version typo guard).
+- **`InstaFleet.apk`** — Signed Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35` / Android 15; `versionCode=5`, `v2.2.1` with Unified Login `/me/assigned_instagram_accounts` parity and in-place upgrade safety).
 
 > **New user?** See **[SETUP_GUIDE.md](SETUP_GUIDE.md)** for a 5-minute plain-English walkthrough (Meta App creation, connecting 1–500 accounts, Unique Post Variations, FFmpeg video overlays, and Android Wi-Fi sync).
 

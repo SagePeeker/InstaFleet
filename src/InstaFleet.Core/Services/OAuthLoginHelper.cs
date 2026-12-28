@@ -41,20 +41,44 @@ public static class OAuthLoginHelper
     public static string GetRedirectUri(int port) =>
         $"http://127.0.0.1:{Math.Clamp(port, 1024, 65535)}/oauth/callback";
 
+    public static string NormalizeGraphApiVersion(string? raw, bool throwOnInvalid = false)
+    {
+        var v = (raw ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(v)) return "v27.0";
+        if (!v.StartsWith('v') && !v.StartsWith('V') && char.IsDigit(v[0])) v = "v" + v;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(v, @"^[vV]\d+\.\d+$"))
+        {
+            if (throwOnInvalid)
+                throw new GatewayException($"Invalid Graph API Version '{raw}'. Use format like 'v27.0' (no extra letters).");
+            return "v27.0";
+        }
+        return "v" + v[1..];
+    }
+
     public static string BuildAuthorizeUrl(
         AuthProvider provider,
         string appId,
         string redirectUri,
         string csrfState,
-        string graphApiVersion = "v27.0")
+        string graphApiVersion = "v27.0",
+        string? unifiedConfigId = null)
     {
-        var ver = string.IsNullOrWhiteSpace(graphApiVersion) ? "v27.0" : (graphApiVersion.StartsWith('v') ? graphApiVersion : "v" + graphApiVersion);
+        var ver = NormalizeGraphApiVersion(graphApiVersion);
         if (provider == AuthProvider.InstagramLoginGraph)
         {
             return $"https://api.instagram.com/oauth/authorize" +
                    $"?client_id={Uri.EscapeDataString(appId.Trim())}" +
                    $"&redirect_uri={Uri.EscapeDataString(redirectUri)}" +
                    $"&scope={Uri.EscapeDataString(InstagramLoginScopes)}" +
+                   $"&response_type=code" +
+                   $"&state={Uri.EscapeDataString(csrfState)}";
+        }
+        if (!string.IsNullOrWhiteSpace(unifiedConfigId))
+        {
+            return $"https://www.facebook.com/{ver}/dialog/oauth" +
+                   $"?client_id={Uri.EscapeDataString(appId.Trim())}" +
+                   $"&config_id={Uri.EscapeDataString(unifiedConfigId.Trim())}" +
+                   $"&redirect_uri={Uri.EscapeDataString(redirectUri)}" +
                    $"&response_type=code" +
                    $"&state={Uri.EscapeDataString(csrfState)}";
         }
@@ -143,7 +167,7 @@ public static class OAuthLoginHelper
         string graphApiVersion,
         CancellationToken ct)
     {
-        var ver = string.IsNullOrWhiteSpace(graphApiVersion) ? "v27.0" : (graphApiVersion.StartsWith('v') ? graphApiVersion : "v" + graphApiVersion);
+        var ver = NormalizeGraphApiVersion(graphApiVersion);
 
         if (provider == AuthProvider.InstagramLoginGraph)
         {
@@ -215,29 +239,36 @@ public static class OAuthLoginHelper
                 throw new GatewayException(WindowsDpapiSecretProtector.Redact($"Facebook token exchange failed: {b1}", appSecret), (int)r1.StatusCode);
 
             string shortToken;
+            DateTimeOffset? expiresAt = null;
             using (var doc1 = JsonDocument.Parse(b1))
+            {
                 shortToken = ReadStr(doc1.RootElement, "access_token");
+                var exp1 = ReadLong(doc1.RootElement, "expires_in");
+                if (exp1 > 0) expiresAt = DateTimeOffset.UtcNow.AddSeconds(exp1);
+            }
 
             var longToken = shortToken;
-            DateTimeOffset? expiresAt = DateTimeOffset.UtcNow.AddDays(60);
-            try
+            if (expiresAt.HasValue)
             {
-                var llUrl = $"https://graph.facebook.com/{ver}/oauth/access_token" +
-                            $"?grant_type=fb_exchange_token&client_id={Uri.EscapeDataString(appId.Trim())}" +
-                            $"&client_secret={Uri.EscapeDataString(appSecret.Trim())}" +
-                            $"&fb_exchange_token={Uri.EscapeDataString(shortToken)}";
-                using var r2 = await http.GetAsync(llUrl, ct).ConfigureAwait(false);
-                var b2 = await r2.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                if (r2.IsSuccessStatusCode)
+                try
                 {
-                    using var doc2 = JsonDocument.Parse(b2);
-                    var lt = ReadStr(doc2.RootElement, "access_token");
-                    var exp = ReadLong(doc2.RootElement, "expires_in");
-                    if (!string.IsNullOrWhiteSpace(lt)) longToken = lt;
-                    if (exp > 0) expiresAt = DateTimeOffset.UtcNow.AddSeconds(exp);
+                    var llUrl = $"https://graph.facebook.com/{ver}/oauth/access_token" +
+                                $"?grant_type=fb_exchange_token&client_id={Uri.EscapeDataString(appId.Trim())}" +
+                                $"&client_secret={Uri.EscapeDataString(appSecret.Trim())}" +
+                                $"&fb_exchange_token={Uri.EscapeDataString(shortToken)}";
+                    using var r2 = await http.GetAsync(llUrl, ct).ConfigureAwait(false);
+                    var b2 = await r2.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                    if (r2.IsSuccessStatusCode)
+                    {
+                        using var doc2 = JsonDocument.Parse(b2);
+                        var lt = ReadStr(doc2.RootElement, "access_token");
+                        var exp = ReadLong(doc2.RootElement, "expires_in");
+                        if (!string.IsNullOrWhiteSpace(lt)) longToken = lt;
+                        if (exp > 0) expiresAt = DateTimeOffset.UtcNow.AddSeconds(exp);
+                    }
                 }
+                catch { }
             }
-            catch { }
 
             var profiles = await ResolveAccountsFromTokenAsync(http, provider, longToken, ver, ct).ConfigureAwait(false);
             return profiles.Select(p => new ResolvedProfileInfo
@@ -267,7 +298,7 @@ public static class OAuthLoginHelper
         if (string.IsNullOrWhiteSpace(accessToken))
             throw new GatewayException("Paste an access token first.");
 
-        var ver = string.IsNullOrWhiteSpace(graphApiVersion) ? "v27.0" : (graphApiVersion.StartsWith('v') ? graphApiVersion : "v" + graphApiVersion);
+        var ver = NormalizeGraphApiVersion(graphApiVersion);
         var cleanTok = accessToken.Trim();
 
         if (provider == AuthProvider.InstagramLoginGraph)
@@ -302,9 +333,60 @@ public static class OAuthLoginHelper
         }
         else
         {
-            var nextUrl = $"https://graph.facebook.com/{ver}/me/accounts?fields=name,instagram_business_account{{id,username,name,followers_count}}&limit=100&access_token={Uri.EscapeDataString(cleanTok)}";
+            // Support BOTH Meta v27.0 Unified Login SUAT tokens (/me/assigned_instagram_accounts)
+            // AND classic Facebook Page tokens (/me/accounts), following paging.next up to 10 pages (1,000 accounts).
             var list = new List<ResolvedProfileInfo>();
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
+            var assignedError = string.Empty;
+
+            try
+            {
+                var nextAssigned = $"https://graph.facebook.com/{ver}/me/assigned_instagram_accounts?fields=id,username,name,followers_count&limit=100&access_token={Uri.EscapeDataString(cleanTok)}";
+                var pages = 0;
+                while (!string.IsNullOrWhiteSpace(nextAssigned) && pages < 10)
+                {
+                    pages++;
+                    using var resp = await http.GetAsync(nextAssigned, ct).ConfigureAwait(false);
+                    var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                    if (!resp.IsSuccessStatusCode)
+                    {
+                        assignedError = WindowsDpapiSecretProtector.Redact(body, cleanTok);
+                        break;
+                    }
+                    nextAssigned = string.Empty;
+                    using var doc = JsonDocument.Parse(body);
+                    if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var ig in data.EnumerateArray())
+                        {
+                            var id = ReadStr(ig, "id");
+                            var uname = ReadStr(ig, "username");
+                            var name = ReadStr(ig, "name");
+                            if (string.IsNullOrEmpty(id) || !seenIds.Add(id)) continue;
+                            list.Add(new ResolvedProfileInfo
+                            {
+                                IgUserId = id,
+                                Username = uname,
+                                DisplayName = string.IsNullOrWhiteSpace(name) ? uname : name,
+                                FollowersCount = ReadLong(ig, "followers_count"),
+                                AccessToken = cleanTok,
+                                AuthProvider = provider
+                            });
+                        }
+                    }
+                    nextAssigned = ReadTrustedNextUrl(doc.RootElement);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                assignedError = WindowsDpapiSecretProtector.Redact(ex.Message, cleanTok);
+            }
+
+            if (list.Count > 0)
+                return list;
+
+            // Fall back to classic Facebook Pages -> instagram_business_account
+            var nextUrl = $"https://graph.facebook.com/{ver}/me/accounts?fields=name,instagram_business_account{{id,username,name,followers_count}}&limit=100&access_token={Uri.EscapeDataString(cleanTok)}";
             var pagesFetched = 0;
 
             while (!string.IsNullOrWhiteSpace(nextUrl) && pagesFetched < 10)
@@ -313,7 +395,12 @@ public static class OAuthLoginHelper
                 using var resp = await http.GetAsync(nextUrl, ct).ConfigureAwait(false);
                 var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
-                    throw new GatewayException(WindowsDpapiSecretProtector.Redact($"Could not fetch linked Instagram Business accounts: {body}", cleanTok), (int)resp.StatusCode);
+                {
+                    var detail = WindowsDpapiSecretProtector.Redact($"Could not fetch linked Instagram Business accounts: {body}", cleanTok);
+                    if (!string.IsNullOrWhiteSpace(assignedError))
+                        detail += $" (Unified Login lookup also returned: {assignedError})";
+                    throw new GatewayException(detail, (int)resp.StatusCode);
+                }
 
                 nextUrl = string.Empty;
                 using var doc = JsonDocument.Parse(body);
@@ -338,24 +425,30 @@ public static class OAuthLoginHelper
                         });
                     }
                 }
-                if (doc.RootElement.TryGetProperty("paging", out var paging) &&
-                    paging.TryGetProperty("next", out var nextProp) &&
-                    nextProp.ValueKind == JsonValueKind.String)
-                {
-                    var candidate = nextProp.GetString() ?? string.Empty;
-                    if (Uri.TryCreate(candidate, UriKind.Absolute, out var nextUri) &&
-                        nextUri.Scheme == Uri.UriSchemeHttps &&
-                        (nextUri.Host.Equals("facebook.com", StringComparison.OrdinalIgnoreCase) ||
-                         nextUri.Host.EndsWith(".facebook.com", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        nextUrl = candidate;
-                    }
-                }
+                nextUrl = ReadTrustedNextUrl(doc.RootElement);
             }
             if (list.Count == 0)
-                throw new GatewayException("No Instagram Business/Creator accounts were found linked to this Facebook token's Pages.");
+                throw new GatewayException("No Instagram Business/Creator accounts were found on this token (checked both /me/assigned_instagram_accounts and /me/accounts). You can also enter the Numeric IG User ID + Username manually and click Connect.");
             return list;
         }
+    }
+
+    private static string ReadTrustedNextUrl(JsonElement root)
+    {
+        if (root.TryGetProperty("paging", out var paging) &&
+            paging.TryGetProperty("next", out var nextProp) &&
+            nextProp.ValueKind == JsonValueKind.String)
+        {
+            var candidate = nextProp.GetString() ?? string.Empty;
+            if (Uri.TryCreate(candidate, UriKind.Absolute, out var nextUri) &&
+                nextUri.Scheme == Uri.UriSchemeHttps &&
+                (nextUri.Host.Equals("facebook.com", StringComparison.OrdinalIgnoreCase) ||
+                 nextUri.Host.EndsWith(".facebook.com", StringComparison.OrdinalIgnoreCase)))
+            {
+                return candidate;
+            }
+        }
+        return string.Empty;
     }
 
     public static string ExtractCodeFromInput(string rawInput)

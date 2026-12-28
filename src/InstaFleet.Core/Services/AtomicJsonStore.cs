@@ -10,11 +10,13 @@ public sealed class AtomicJsonStore
     private readonly string _filePath;
     private readonly string _backupPath;
     private readonly string _tempPath;
+    private readonly string _backupsDir;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
         Converters = { new JsonStringEnumConverter() }
     };
 
@@ -23,9 +25,12 @@ public sealed class AtomicJsonStore
         _filePath = filePath;
         _backupPath = filePath + ".bak";
         _tempPath = filePath + ".tmp";
+        var dir = Path.GetDirectoryName(filePath) ?? ".";
+        _backupsDir = Path.Combine(dir, "backups");
     }
 
     public string FilePath => _filePath;
+    public string BackupsDirectory => _backupsDir;
 
     public static string DefaultStatePath
     {
@@ -50,12 +55,48 @@ public sealed class AtomicJsonStore
             var backup = TryLoadFile(_backupPath);
             if (backup is not null) return backup;
 
+            // Fall back to newest snapshot in backups/ if primary and .bak are missing or damaged.
+            if (Directory.Exists(_backupsDir))
+            {
+                var snapshots = Directory.EnumerateFiles(_backupsDir, "state_*.json")
+                    .OrderByDescending(File.GetLastWriteTimeUtc);
+                foreach (var snap in snapshots)
+                {
+                    var recovered = TryLoadFile(snap);
+                    if (recovered is not null) return recovered;
+                }
+            }
+
             return new DatabaseState();
         }
         finally
         {
             _ioLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Creates a timestamped backup snapshot inside backups/ and retains the newest 10 snapshots.
+    /// </summary>
+    public string? CreateSnapshotBackup(string reason = "auto")
+    {
+        if (!File.Exists(_filePath)) return null;
+        Directory.CreateDirectory(_backupsDir);
+        var safeReason = new string(reason.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_').ToArray());
+        if (string.IsNullOrEmpty(safeReason)) safeReason = "backup";
+        var dest = Path.Combine(_backupsDir, $"state_{safeReason}_{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}.json");
+        File.Copy(_filePath, dest, overwrite: true);
+
+        // Keep newest 10 backups so disk stays tidy.
+        var old = Directory.EnumerateFiles(_backupsDir, "state_*.json")
+            .OrderByDescending(File.GetLastWriteTimeUtc)
+            .Skip(10)
+            .ToList();
+        foreach (var f in old)
+        {
+            try { File.Delete(f); } catch { }
+        }
+        return dest;
     }
 
     public async Task SaveAsync(DatabaseState state, CancellationToken ct = default, object? serializeLock = null)

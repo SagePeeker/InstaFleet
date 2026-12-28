@@ -745,8 +745,71 @@ await RunAsync("OAuthLoginHelper.ResolveAccountsFromTokenAsync pagination, dedup
 
     var resolved = await OAuthLoginHelper.ResolveAccountsFromTokenAsync(http, AuthProvider.FacebookBusinessGraph, "EAAB_paged_tok", "v27.0", CancellationToken.None);
     AssertEq(resolved.Count, 125, "2 pages should return 125 unique linked FB Business accounts (deduped)");
-    AssertEq(requestedUris.Count, 2, "Must follow facebook.com paging.next and stop before non-facebook.com next URL");
+    AssertEq(requestedUris.Count(u => u.Contains("/me/accounts")), 2, "Must follow facebook.com paging.next and stop before non-facebook.com next URL");
     Assert(!requestedUris.Any(u => u.Contains("evil.example.com")), "Must never request non-facebook.com paging.next URL");
+});
+
+await RunAsync("OAuthLoginHelper Unified Login config_id URL & /me/assigned_instagram_accounts", async () =>
+{
+    var url = OAuthLoginHelper.BuildAuthorizeUrl(AuthProvider.FacebookBusinessGraph, "123456789012345", "https://example.com/callback", "st1", "v27.0", "9998887776665");
+    Assert(url.Contains("config_id=9998887776665") && !url.Contains("scope="), "Unified Login URL must use config_id without raw scope=");
+
+    var hits = new List<string>();
+    var handler = new FakeHttpHandler(req =>
+    {
+        var u = req.RequestUri!.ToString();
+        hits.Add(u);
+        if (u.Contains("/me/assigned_instagram_accounts"))
+            return FakeHttpHandler.Json("""{"data":[{"id":"178414000000999","username":"sample_creator","name":"Sample Creator","followers_count":1500}]}""");
+        return FakeHttpHandler.Json("""{"error":{"message":"should not hit /me/accounts"}}""", HttpStatusCode.BadRequest);
+    });
+    using var http = new HttpClient(handler);
+    var res = await OAuthLoginHelper.ResolveAccountsFromTokenAsync(http, AuthProvider.FacebookBusinessGraph, "EAAB_suat_tok", "v27.0", CancellationToken.None);
+    AssertEq(res.Count, 1, "Unified Login SUAT resolves assigned IG account");
+    AssertEq(res[0].IgUserId, "178414000000999", "Assigned IG id parsed");
+    AssertEq(res[0].Username, "sample_creator", "Assigned IG username parsed");
+    Assert(!hits.Any(u => u.Contains("/me/accounts")), "Must stop without falling back when assigned_instagram_accounts succeeds");
+});
+
+await RunAsync("OAuthLoginHelper.NormalizeGraphApiVersion typo guard & AtomicJsonStore upgrade safety", async () =>
+{
+    AssertEq(OAuthLoginHelper.NormalizeGraphApiVersion("kv27.0"), "v27.0", "Invalid typo auto-falls back safely");
+    AssertEq(OAuthLoginHelper.NormalizeGraphApiVersion("27.0"), "v27.0", "Missing 'v' prefix normalized");
+    AssertEq(OAuthLoginHelper.NormalizeGraphApiVersion("V26.0"), "v26.0", "Uppercase 'V' normalized");
+    var threw = false;
+    try { OAuthLoginHelper.NormalizeGraphApiVersion("kv27.0", throwOnInvalid: true); } catch (GatewayException) { threw = true; }
+    Assert(threw, "Strict validation must throw on typo 'kv27.0'");
+
+    // Simulate older v2.1 state.json (no lastAppVersion, no preferredSetupMode, has connected account + DPAPI token)
+    var tmp = Path.Combine(Path.GetTempPath(), "if_upgrade_" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        Directory.CreateDirectory(tmp);
+        var statePath = Path.Combine(tmp, "state.json");
+        var vault = new WindowsDpapiSecretProtector();
+        var enc = vault.Protect("EAA_sample_secret_tok");
+        var oldJson = $$"""
+        {
+          "schemaVersion": 2,
+          "settings": { "graphApiVersion": "v27.0", "metaAppId": "123456789012345" },
+          "accounts": [
+            { "id": "acc1", "igUserId": "178414000000999", "username": "sample_creator", "mode": "Live", "encryptedAccessToken": "{{enc.Replace("\\", "\\\\")}}" }
+          ]
+        }
+        """;
+        await File.WriteAllTextAsync(statePath, oldJson);
+        var store = new AtomicJsonStore(statePath);
+        var snap = store.CreateSnapshotBackup("before_v2.3.0");
+        Assert(snap is not null && File.Exists(snap), "Snapshot backup must be written");
+
+        // Corrupt primary & delete .bak to verify fallback recovery from backups/ snapshot!
+        await File.WriteAllTextAsync(statePath, "{corrupt json");
+        var recovered = await store.LoadAsync();
+        AssertEq(recovered.Accounts.Count, 1, "Upgrade recovery must preserve existing account");
+        AssertEq(recovered.Accounts[0].Username, "sample_creator", "Account username intact");
+        AssertEq(vault.Unprotect(recovered.Accounts[0].EncryptedAccessToken), "EAA_sample_secret_tok", "DPAPI token intact after recovery");
+    }
+    finally { try { Directory.Delete(tmp, true); } catch { } }
 });
 
 await RunAsync("OAuthLoginHelper.ExtractCodeFromInput callback URL & raw code", () =>

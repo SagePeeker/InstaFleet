@@ -7,6 +7,8 @@ public sealed class AppSettings
     public string EncryptedMetaAppSecret { get; set; } = string.Empty;
     public string InstagramAppId { get; set; } = string.Empty;
     public string EncryptedInstagramAppSecret { get; set; } = string.Empty;
+    public string UnifiedLoginConfigId { get; set; } = string.Empty;
+    public string CustomOAuthRedirectUri { get; set; } = string.Empty;
     public int OAuthCallbackPort { get; set; } = 47822;
 
     public int DefaultStaggerSeconds { get; set; } = 15;
@@ -28,4 +30,5 @@ public sealed class AppSettings
     public DateTimeOffset? LastDeviceSyncAt { get; set; }
 
     public bool HasCompletedSetupWizard { get; set; }
+    public string PreferredSetupMode { get; set; } = "UNIFIED";
 }

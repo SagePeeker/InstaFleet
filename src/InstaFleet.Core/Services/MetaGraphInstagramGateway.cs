@@ -21,12 +21,7 @@ public sealed class MetaGraphInstagramGateway : IInstagramGateway
             ? "https://graph.instagram.com"
             : "https://graph.facebook.com";
 
-    private string ApiVersion()
-    {
-        var ver = _settingsProvider().GraphApiVersion.Trim();
-        if (string.IsNullOrWhiteSpace(ver)) return "v27.0";
-        return ver.StartsWith('v') ? ver : $"v{ver}";
-    }
+    private string ApiVersion() => OAuthLoginHelper.NormalizeGraphApiVersion(_settingsProvider().GraphApiVersion, throwOnInvalid: false);
 
     private string BuildUrl(AuthProvider provider, string pathAndQuery)
     {

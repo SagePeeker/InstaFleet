@@ -2,75 +2,97 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Connect Instagram Professional Accounts"
-        Width="600" Height="610"
+        Width="640" Height="730"
+        MinWidth="600" MinHeight="660"
         WindowStartupLocation="CenterOwner"
-        ResizeMode="NoResize"
+        ResizeMode="CanResizeWithGrip"
         Background="{StaticResource BgCanvas}">
-    <DockPanel Margin="20">
-        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-            <Button Style="{StaticResource SecondaryButton}" Content="Close" IsCancel="True" />
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- HEADER -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock Text="Connect Instagram Accounts (1 to 500)" FontSize="18" FontWeight="Bold" />
+            <TextBlock Text="Enter passwords &amp; 2FA only on Instagram/Meta's official page. InstaFleet encrypts every token locally with Windows DPAPI."
+                       FontSize="11" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0" />
         </StackPanel>
 
-        <StackPanel>
-            <TextBlock Text="Connect Instagram Accounts (1 to 500)" FontSize="18" FontWeight="Bold" />
-            <TextBlock Text="Enter passwords &amp; 2FA only on Instagram/Meta's official page. InstaFleet auto-fetches every IG User ID &amp; username and encrypts tokens with Windows DPAPI."
-                       FontSize="11" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,10" />
-
-            <TabControl x:Name="ModeTabs">
-                <!-- TAB 1: SIMPLE 1-CLICK BROWSER SIGN-IN (+ HTTPS PASTE FALLBACK) -->
-                <TabItem Header="1. Browser Sign-In (Easy)">
-                    <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+        <!-- TABS (STRETCHES CLEANLY, NEVER CLIPS STATUS BAR!) -->
+        <TabControl x:Name="ModeTabs" Grid.Row="1">
+            <!-- TAB 1: BROWSER SIGN-IN (+ UNIFIED LOGIN / HTTPS PASTE FALLBACK) -->
+            <TabItem Header="1. Browser Sign-In (Easy)">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,8,0,0">
+                    <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Sign-In Type" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,4" />
                             <ComboBox x:Name="OAuthProviderCombo" Margin="0,0,0,10">
-                                <ComboBoxItem Content="Instagram Login (no Facebook Page needed)" IsSelected="True" />
-                                <ComboBoxItem Content="Facebook Login for Business (imports ALL linked Pages + local overlays)" />
+                                <ComboBoxItem Content="Facebook / Unified Login (graph.facebook.com — recommended!)" IsSelected="True" />
+                                <ComboBoxItem Content="Instagram Login (graph.instagram.com — no Business Portfolio)" />
                             </ComboBox>
 
-                            <TextBlock Text="Group Label (optional)" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,4" />
-                            <TextBox x:Name="OAuthGroupBox" Text="Brands" Margin="0,0,0,12" />
-
-                            <Button x:Name="SignInBrowserBtn" Style="{StaticResource PrimaryButton}" Content="Sign in in Browser (Username + Password + 2FA)"
-                                    Padding="16,11" FontSize="13" Click="OnSignInBrowserClick" />
-
-                            <Border Background="{StaticResource BgInput}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,12,0,0">
-                                <StackPanel>
-                                    <TextBlock Text="If Meta blocks http://127.0.0.1 redirect (paste fallback):" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}" />
-                                    <TextBlock Text="Use https://localhost/instafleet-callback in Meta, open login, copy the redirected ?code=... URL, and paste it here:" FontSize="10" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,2,0,5" />
-                                    <DockPanel>
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="Complete" Padding="10,4" Margin="6,0,0,0" Click="OnCompleteManualCodeClick" />
-                                        <TextBox x:Name="ManualCodeBox" ToolTip="https://localhost/instafleet-callback?code=..." />
-                                    </DockPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Group Label (optional)" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                    <TextBox x:Name="OAuthGroupBox" Text="Brands" />
                                 </StackPanel>
-                            </Border>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Unified Login Config ID (optional)" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                    <TextBox x:Name="ConfigIdBox" ToolTip="From Meta Dashboard → Unified Login → Login URL (config_id=...)" />
+                                </StackPanel>
+                            </Grid>
 
-                            <Border Background="{StaticResource BgInput}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,10,0,0">
+                            <TextBlock Text="Registered HTTPS Redirect URL (for Meta Unified Login paste flow)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                            <DockPanel Margin="0,0,0,10">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="Copy" Padding="9,3" Margin="6,0,0,0" Click="OnCopyHttpsRedirectClick" />
+                                <TextBox x:Name="RedirectUriBox" ToolTip="Exact Redirect URL registered in Meta (e.g. https://yourname.github.io/InstaFleet/callback)" />
+                            </DockPanel>
+
+                            <WrapPanel Margin="0,0,0,10">
+                                <Button x:Name="OpenHttpsLoginBtn" Style="{StaticResource PrimaryButton}" Content="Open Unified / HTTPS Login in Browser"
+                                        Padding="14,9" FontSize="12.5" Margin="0,0,8,6" Click="OnOpenHttpsLoginClick" />
+                                <Button x:Name="SignInBrowserBtn" Style="{StaticResource SecondaryButton}" Content="Localhost Callback (http://127.0.0.1)"
+                                        Padding="12,9" FontSize="11.5" Margin="0,0,0,6" Click="OnSignInBrowserClick" />
+                            </WrapPanel>
+
+                            <Border Background="{StaticResource BgInput}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="10,8">
                                 <StackPanel>
-                                    <TextBlock Text="One-time setup (app owner only):" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource TealBrush}" />
-                                    <TextBlock Text="Save your App ID &amp; Secret under Settings &amp; Logs, and add this Redirect URI in Meta Dashboard:" FontSize="10" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,2,0,4" />
+                                    <TextBlock Text="After signing in, paste the redirected ?code=... URL here:" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TealBrush}" />
+                                    <TextBlock Text="An error/404 page after approval is normal — just copy the full browser address bar and click Complete." FontSize="10" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,2,0,6" />
                                     <DockPanel>
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="Copy" Padding="8,2" FontSize="10" Margin="6,0,0,0" Click="OnCopyRedirectClick" />
-                                        <TextBlock x:Name="RedirectUriText" FontFamily="Consolas" FontSize="11" Foreground="{StaticResource InfoBrush}" VerticalAlignment="Center" />
+                                        <Button x:Name="CompleteCodeBtn" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Complete" Padding="12,5" Margin="6,0,0,0" Click="OnCompleteManualCodeClick" />
+                                        <TextBox x:Name="ManualCodeBox" ToolTip="https://sagepeeker.github.io/InstaFleet/callback?code=..." />
                                     </DockPanel>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
                     </Border>
-                </TabItem>
+                </ScrollViewer>
+            </TabItem>
 
-                <!-- TAB 2: PASTE ONE TOKEN (AUTO-IMPORTS 1 OR 100+ LINKED ACCOUNTS) -->
-                <TabItem Header="2. Paste Token (Auto-ID)">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="405" Margin="0,10,0,0">
+            <!-- TAB 2: PASTE ONE TOKEN (DIRECT SAVE OR AUTO-FETCH 1 TO 500!) -->
+            <TabItem Header="2. Paste Token (Auto-ID)">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,8,0,0">
+                    <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="API Auth Provider" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
                             <ComboBox x:Name="ProviderCombo" Margin="0,0,0,8">
-                                <ComboBoxItem Content="Facebook Login for Business (graph.facebook.com — auto-imports ALL linked Pages!)" IsSelected="True" />
+                                <ComboBoxItem Content="Facebook / Unified Login (graph.facebook.com — use for SUAT &amp; Page tokens!)" IsSelected="True" />
                                 <ComboBoxItem Content="Instagram API with Instagram Login (graph.instagram.com)" />
                             </ComboBox>
 
-                            <TextBlock Text="OAuth Access Token (masked &amp; DPAPI-encrypted)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                            <TextBlock Text="Access Token (masked &amp; DPAPI-encrypted)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
                             <DockPanel Margin="0,0,0,8">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="Auto-Fetch" Margin="6,0,0,0" Click="OnAutoFetchClick" />
+                                <Button x:Name="AutoFetchBtn" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="Auto-Fetch" Margin="6,0,0,0" Click="OnAutoFetchClick" />
                                 <PasswordBox x:Name="TokenBox" />
                             </DockPanel>
 
@@ -81,11 +103,11 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
-                                    <TextBlock Text="Numeric IG User ID (auto-filled)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                                    <TextBlock Text="Numeric IG User ID (optional if auto-fetch works)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
                                     <TextBox x:Name="IgUserIdBox" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Username (auto-filled)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                                    <TextBlock Text="Username (optional if auto-fetch works)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
                                     <TextBox x:Name="UsernameBox" />
                                 </StackPanel>
                             </Grid>
@@ -107,21 +129,23 @@
                             </Grid>
 
                             <TextBlock Text="Notes (optional)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
-                            <TextBox x:Name="NotesBox" Margin="0,0,0,10" />
+                            <TextBox x:Name="NotesBox" Margin="0,0,0,12" />
 
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Style="{StaticResource SecondaryButton}" Content="Test Connection" Margin="0,0,8,0" Click="OnTestClick" />
-                                <Button x:Name="SaveSingleBtn" Style="{StaticResource PrimaryButton}" Content="Connect &amp; Encrypt All Found" Click="OnSaveClick" />
+                                <Button x:Name="TestBtn" Style="{StaticResource SecondaryButton}" Content="Test Connection" Margin="0,0,8,0" Click="OnTestClick" />
+                                <Button x:Name="SaveSingleBtn" Style="{StaticResource PrimaryButton}" Content="Connect &amp; Encrypt" Click="OnSaveClick" />
                             </StackPanel>
                         </StackPanel>
-                    </ScrollViewer>
-                </TabItem>
+                    </Border>
+                </ScrollViewer>
+            </TabItem>
 
-                <!-- TAB 3: BULK PASTE 10–500 TOKENS AT ONCE -->
-                <TabItem Header="3. Bulk Paste (10–500)">
-                    <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+            <!-- TAB 3: BULK PASTE 10–500 TOKENS AT ONCE -->
+            <TabItem Header="3. Bulk Paste (10–500)">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,8,0,0">
+                    <Border Style="{StaticResource Card}">
                         <StackPanel>
-                            <TextBlock Text="Paste one access token per line (optional Group:token). InstaFleet auto-fetches every ID &amp; username in parallel and skips duplicates."
+                            <TextBlock Text="Paste one access token per line (optional Group:token). InstaFleet checks /me/assigned_instagram_accounts and /me/accounts in parallel and skips duplicates."
                                        FontSize="11" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8" />
 
                             <Grid Margin="0,0,0,8">
@@ -133,8 +157,8 @@
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="Token Provider" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
                                     <ComboBox x:Name="BulkProviderCombo">
-                                        <ComboBoxItem Content="Instagram Login (graph.instagram.com)" IsSelected="True" />
-                                        <ComboBoxItem Content="Facebook Login for Business (graph.facebook.com)" />
+                                        <ComboBoxItem Content="Facebook / Unified Login (graph.facebook.com)" IsSelected="True" />
+                                        <ComboBoxItem Content="Instagram Login (graph.instagram.com)" />
                                     </ComboBox>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
@@ -143,8 +167,8 @@
                                 </StackPanel>
                             </Grid>
 
-                            <TextBlock Text="Tokens (one per line, e.g.  IGAA...   or   Regional:IGAA...)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
-                            <TextBox x:Name="BulkTokensBox" Height="185" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                            <TextBlock Text="Tokens (one per line, e.g.  EAA...   or   Regional:EAA...)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                            <TextBox x:Name="BulkTokensBox" Height="195" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
                                      FontFamily="Consolas" FontSize="11" VerticalContentAlignment="Top" TextWrapping="NoWrap" Margin="0,0,0,10" />
 
                             <DockPanel>
@@ -153,12 +177,20 @@
                             </DockPanel>
                         </StackPanel>
                     </Border>
-                </TabItem>
-            </TabControl>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
 
-            <Border x:Name="StatusBanner" Visibility="Collapsed" Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderStrong}" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,10,0,0">
+        <!-- ALWAYS-VISIBLE STATUS BANNER (FIXED ROW, NEVER CLIPPED!) -->
+        <Border x:Name="StatusBanner" Grid.Row="2" Visibility="Collapsed" Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderStrong}" BorderThickness="1" CornerRadius="6" Padding="11,8" Margin="0,10,0,0">
+            <ScrollViewer MaxHeight="105" VerticalScrollBarVisibility="Auto">
                 <TextBlock x:Name="StatusText" FontSize="11.5" TextWrapping="Wrap" />
-            </Border>
+            </ScrollViewer>
+        </Border>
+
+        <!-- FOOTER -->
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Style="{StaticResource SecondaryButton}" Content="Close" IsCancel="True" />
         </StackPanel>
-    </DockPanel>
+    </Grid>
 </Window>

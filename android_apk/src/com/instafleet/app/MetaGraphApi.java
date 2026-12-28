@@ -138,9 +138,44 @@ public final class MetaGraphApi {
             if (r.igUserId.isEmpty()) throw new IllegalStateException("Meta API did not return user_id.");
             out.add(r);
         } else {
-            String nextUrl = "https://graph.facebook.com/" + ver + "/me/accounts?fields=name,instagram_business_account{id,username,name,followers_count}&limit=100&access_token=" + enc(cleanTok);
+            // Try Meta v27.0 Unified Login SUAT endpoint (/me/assigned_instagram_accounts) first,
+            // then fall back to classic Facebook Pages (/me/accounts).
             Set<String> seenIds = new HashSet<>();
             Set<String> visitedUrls = new HashSet<>();
+            String nextAssigned = "https://graph.facebook.com/" + ver + "/me/assigned_instagram_accounts?fields=id,username,name,followers_count&limit=100&access_token=" + enc(cleanTok);
+            for (int page = 0; page < 10 && nextAssigned != null && !nextAssigned.isEmpty(); page++) {
+                if (!visitedUrls.add(nextAssigned)) break;
+                try {
+                    JSONObject obj = request("GET", nextAssigned, null, cleanTok);
+                    JSONArray data = obj.optJSONArray("data");
+                    if (data != null) {
+                        for (int i = 0; i < data.length(); i++) {
+                            JSONObject ig = data.optJSONObject(i);
+                            if (ig == null) continue;
+                            String id = ig.optString("id");
+                            if (id.isEmpty() || !seenIds.add(id.toLowerCase(Locale.US))) continue;
+                            ResolvedAccount r = new ResolvedAccount();
+                            r.igUserId = id;
+                            r.username = ig.optString("username");
+                            r.displayName = ig.optString("name", r.username);
+                            r.followers = ig.optLong("followers_count");
+                            r.accessToken = cleanTok;
+                            out.add(r);
+                        }
+                    }
+                    nextAssigned = null;
+                    JSONObject paging = obj.optJSONObject("paging");
+                    if (paging != null) {
+                        String candidate = paging.optString("next", "");
+                        if (isTrustedFacebookUrl(candidate)) nextAssigned = candidate;
+                    }
+                } catch (Exception ignored) {
+                    break;
+                }
+            }
+            if (!out.isEmpty()) return out;
+
+            String nextUrl = "https://graph.facebook.com/" + ver + "/me/accounts?fields=name,instagram_business_account{id,username,name,followers_count}&limit=100&access_token=" + enc(cleanTok);
             for (int page = 0; page < 10 && nextUrl != null && !nextUrl.isEmpty(); page++) {
                 if (!visitedUrls.add(nextUrl)) break;
                 JSONObject obj = request("GET", nextUrl, null, cleanTok);

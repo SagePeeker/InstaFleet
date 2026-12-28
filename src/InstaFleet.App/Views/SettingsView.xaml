@@ -63,9 +63,12 @@
                         <WrapPanel>
                             <Button Style="{StaticResource PrimaryButton}" Content="Save Settings" Margin="0,0,6,6" Command="{Binding SaveSettingsCommand}" />
                             <Button Style="{StaticResource SecondaryButton}" Content="Setup Wizard" Margin="0,0,6,6" Command="{Binding OpenSetupWizardCommand}" />
+                            <Button Style="{StaticResource SecondaryButton}" Content="Backup Now" Margin="0,0,6,6" Command="{Binding CreateBackupCommand}" />
+                            <Button Style="{StaticResource SecondaryButton}" Content="Backups" Margin="0,0,6,6" Command="{Binding OpenBackupsFolderCommand}" />
                             <Button Style="{StaticResource SecondaryButton}" Content="Open Guide" Margin="0,0,6,6" Command="{Binding OpenSetupGuideCommand}" />
-                            <Button Style="{StaticResource SecondaryButton}" Content="Open Data Folder" Margin="0,0,0,6" Command="{Binding OpenDataFolderCommand}" />
+                            <Button Style="{StaticResource SecondaryButton}" Content="Data Folder" Margin="0,0,0,6" Command="{Binding OpenDataFolderCommand}" />
                         </WrapPanel>
+                        <TextBlock Text="{Binding UpgradeSafetyDisplay}" FontSize="10.5" Foreground="{StaticResource TealBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
 
                         <Border Background="{StaticResource BgInput}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,12,0,0">
                             <StackPanel>
