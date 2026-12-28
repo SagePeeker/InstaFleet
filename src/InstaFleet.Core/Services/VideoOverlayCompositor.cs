@@ -86,13 +86,17 @@ public static class VideoOverlayCompositor
         var h = ResolvedOverlay.MakeEven(overlay.CanvasHeight);
         var bgHex = OverlayConfigResolver.ToFfmpegRgbHex(overlay.FrameBackgroundHex);
 
+        var extra = string.IsNullOrWhiteSpace(overlay.VideoFilterExtra)
+            ? string.Empty
+            : "," + overlay.VideoFilterExtra.Trim().Trim(',');
+
         string filter;
         if (overlay.LayoutMode == OverlayLayoutMode.FramedBorder)
         {
             var box = overlay.ComputeInnerVideoRect();
             filter =
                 $"color=c={bgHex}:s={w}x{h}:r=30[bg];" +
-                $"[0:v]scale={box.Width}:{box.Height}:force_original_aspect_ratio=decrease[vid];" +
+                $"[0:v]scale={box.Width}:{box.Height}:force_original_aspect_ratio=decrease{extra}[vid];" +
                 $"[bg][vid]overlay={box.X}+({box.Width}-overlay_w)/2:{box.Y}+({box.Height}-overlay_h)/2:shortest=1[framed];" +
                 $"[1:v]scale={w}:{h}[ov];" +
                 $"[framed][ov]overlay=0:0:format=auto,format=yuv420p[out]";
@@ -100,7 +104,7 @@ public static class VideoOverlayCompositor
         else
         {
             filter =
-                $"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={bgHex}[base];" +
+                $"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease{extra},pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={bgHex}[base];" +
                 $"[1:v]scale={w}:{h}[ov];" +
                 $"[base][ov]overlay=0:0:format=auto,format=yuv420p[out]";
         }

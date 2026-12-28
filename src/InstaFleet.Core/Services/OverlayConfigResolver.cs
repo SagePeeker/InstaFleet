@@ -16,7 +16,8 @@ public static class OverlayConfigResolver
         bool useAccountOverrides,
         InstagramAccount account,
         int index,
-        string? sourceMediaHash = null)
+        string? sourceMediaHash = null,
+        PostVariationConfig? variations = null)
     {
         OverlayConfig? chosen = null;
         var sourceLabel = "Global";
@@ -34,6 +35,16 @@ public static class OverlayConfigResolver
 
         if (chosen is null || !chosen.Enabled)
             return null;
+
+        var videoFilterExtra = string.Empty;
+        if (variations is { Enabled: true })
+        {
+            var (varied, varLabel) = PostVariationEngine.ApplyOverlayVariation(chosen, variations, account, index);
+            chosen = varied;
+            if (!string.IsNullOrEmpty(varLabel))
+                sourceLabel = $"{sourceLabel} • {varLabel}";
+            videoFilterExtra = PostVariationEngine.BuildVideoFilterExtra(variations, account.Id, index);
+        }
 
         var heading = CaptionTemplateEngine.Render(chosen.HeadingText, account, index).Trim();
         var accountLabel = chosen.ShowAccountBar
@@ -80,7 +91,8 @@ public static class OverlayConfigResolver
             TopSafeAreaPx = Math.Clamp(chosen.TopSafeAreaPx, 40, 560),
             BottomSafeAreaPx = Math.Clamp(chosen.BottomSafeAreaPx, 40, 560),
             CanvasWidth = ResolvedOverlay.MakeEven(Math.Clamp(chosen.CanvasWidth, 360, 2160)),
-            CanvasHeight = ResolvedOverlay.MakeEven(Math.Clamp(chosen.CanvasHeight, 360, 2160))
+            CanvasHeight = ResolvedOverlay.MakeEven(Math.Clamp(chosen.CanvasHeight, 360, 2160)),
+            VideoFilterExtra = videoFilterExtra
         };
 
         return new ResolvedOverlay
@@ -113,6 +125,7 @@ public static class OverlayConfigResolver
             BottomSafeAreaPx = resolved.BottomSafeAreaPx,
             CanvasWidth = resolved.CanvasWidth,
             CanvasHeight = resolved.CanvasHeight,
+            VideoFilterExtra = resolved.VideoFilterExtra,
             Fingerprint = ResolvedOverlay.ComputeFingerprint(resolved, sourceMediaHash, imgStamp)
         };
     }

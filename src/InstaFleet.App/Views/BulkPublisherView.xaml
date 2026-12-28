@@ -140,11 +140,11 @@
                                     <TextBlock Style="{StaticResource SectionTitle}" Text="Delivery Safety &amp; Anti-Rate-Limit" Margin="0,0,0,8" />
                                     <UniformGrid Columns="4" Margin="-4,0,-4,2">
                                         <StackPanel Margin="4,0">
-                                            <TextBlock Text="Stagger (sec)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                                            <TextBlock Text="Stagger Min (s)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
                                             <TextBox Text="{Binding StaggerSeconds, UpdateSourceTrigger=PropertyChanged}" />
                                         </StackPanel>
                                         <StackPanel Margin="4,0">
-                                            <TextBlock Text="Concurrency (1-5)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                                            <TextBlock Text="Concurrency (1-10)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
                                             <TextBox Text="{Binding MaxConcurrency, UpdateSourceTrigger=PropertyChanged}" />
                                         </StackPanel>
                                         <StackPanel Margin="4,0">
@@ -289,14 +289,104 @@
                         <!-- LIVE 9:16 PREVIEW -->
                         <Border Grid.Column="2" Style="{StaticResource Card}" Padding="10">
                             <DockPanel>
-                                <TextBlock DockPanel.Dock="Top" Text="Live 9:16 Preview" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,6" />
-                                <TextBlock DockPanel.Dock="Bottom" Text="Matches first selected target account (incl. custom override). Rendered at crisp 1080×1920." FontSize="10" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,6,0,0" />
+                                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                    <TextBlock Text="Live 9:16 Preview" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <DockPanel Margin="0,4,0,0">
+                                        <Button DockPanel.Dock="Left" Style="{StaticResource SecondaryButton}" Content="◀" Padding="7,1" FontSize="10" Command="{Binding PreviewPrevAccountCommand}" />
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="▶" Padding="7,1" FontSize="10" Command="{Binding PreviewNextAccountCommand}" />
+                                        <TextBlock Text="{Binding OverlayPreviewLabel}" FontSize="10" Foreground="{StaticResource TealBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="4,0" />
+                                    </DockPanel>
+                                </StackPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Text="Cycle ◀/▶ to inspect how different accounts look with your overlay &amp; Variations." FontSize="10" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,6,0,0" />
                                 <Border Background="#090C11" BorderBrush="{StaticResource BorderStrong}" BorderThickness="2" CornerRadius="14" Padding="4" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <Image Source="{Binding OverlayPreviewBitmap}" Width="226" Height="402" Stretch="Uniform" />
+                                    <Image Source="{Binding OverlayPreviewBitmap}" Width="226" Height="390" Stretch="Uniform" />
                                 </Border>
                             </DockPanel>
                         </Border>
                     </Grid>
+                </TabItem>
+
+                <!-- TAB 3: POST VARIATIONS (100-500 UNIQUE LOOKS) -->
+                <TabItem Header="3. Variations (Unique Posts)">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
+                        <StackPanel>
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button Style="{StaticResource SecondaryButton}" Content="Load Smart Preset" Padding="10,4" FontSize="11" Margin="0,0,6,0" Command="{Binding ApplySmartVariationPresetCommand}" />
+                                            <Button Style="{StaticResource SecondaryButton}" Content="↻ Re-Roll Seed" Padding="10,4" FontSize="11" Command="{Binding RerollVariationSeedCommand}" />
+                                        </StackPanel>
+                                        <CheckBox Content="Enable Unique Variations per Account" IsChecked="{Binding VariationsEnabled}" FontWeight="Bold" Foreground="{StaticResource TealBrush}" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <TextBlock Text="Automatically gives each of your 100–500 accounts a distinct combination of frame colors, headings, CTAs, captions, shuffled hashtag sets, subtle visual tweaks (FFmpeg), and randomized posting delay."
+                                               FontSize="11" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                                    <UniformGrid Columns="3" Margin="0,0,0,8">
+                                        <CheckBox Content="Rotate 8 Color Palettes" IsChecked="{Binding VarRotateThemes}" Margin="0,0,8,6" />
+                                        <CheckBox Content="Alternate Framed / Float" IsChecked="{Binding VarRotateLayout}" Margin="0,0,8,6" />
+                                        <CheckBox Content="Rotate Logo Corner" IsChecked="{Binding VarRotateCorner}" Margin="0,0,8,6" />
+                                        <CheckBox Content="Shuffle Hashtag Order" IsChecked="{Binding VarShuffleHashtags}" Margin="0,0,8,4" />
+                                        <CheckBox Content="Shuffle Posting Order" IsChecked="{Binding VarShuffleOrder}" Margin="0,0,8,4" />
+                                        <CheckBox Content="Subtle Video Tweaks (FFmpeg)" IsChecked="{Binding VarVideoVisuals}" Margin="0,0,8,4" ToolTip="Tiny zoom (0-3%) and brightness/contrast/saturation adjustment when FFmpeg is installed" />
+                                    </UniformGrid>
+
+                                    <UniformGrid Columns="2" Margin="-4,0,-4,2">
+                                        <StackPanel Margin="4,0">
+                                            <TextBlock Text="Random Stagger Max (sec, 0 = fixed)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                                            <TextBox Text="{Binding VarStaggerMaxSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Margin="4,0">
+                                            <TextBlock Text="Variation Seed (same seed = repeatable on retry)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                                            <TextBox Text="{Binding VarSeed, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionTitle}" Text="Rotating Headings &amp; Follow CTAs (one per line)" Margin="0,0,0,6" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="10" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Heading Variants" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                                            <TextBox Height="78" Text="{Binding VarHeadingVariants, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="CTA Variants (supports {handle})" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                                            <TextBox Height="78" Text="{Binding VarCtaVariants, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionTitle}" Text="Caption Variants &amp; Hashtag Pools" Margin="0,0,0,6" />
+                                    <TextBlock Text="Full Caption Templates (separate variants with a line containing --- ; supports {choice:a|b} and {handle})" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                                    <TextBox Height="96" Text="{Binding VarCaptionVariants, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Margin="0,0,0,8" />
+
+                                    <TextBlock Text="Hashtag Pools (one set per line — rotated &amp; shuffled per account)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,3" />
+                                    <TextBox Height="66" Text="{Binding VarHashtagPools, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Margin="0,0,0,8" />
+
+                                    <Border Background="{StaticResource BgInput}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="9,6">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding VariationStatusBadge}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource TealBrush}" />
+                                                <TextBlock Text="PREVIEW VARIATION SUMMARY:" FontSize="9.5" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" />
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding CaptionPreviewSample}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
                 </TabItem>
             </TabControl>
 

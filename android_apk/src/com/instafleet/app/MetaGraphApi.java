@@ -11,9 +11,12 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Full official Meta Instagram Graph API client matching Windows InstaFleet:
@@ -36,6 +39,155 @@ public final class MetaGraphApi {
 
     private static String enc(String v) throws Exception {
         return URLEncoder.encode(v == null ? "" : v, "UTF-8");
+    }
+
+    public static final class ResolvedAccount {
+        public String igUserId = "";
+        public String username = "";
+        public String displayName = "";
+        public long followers;
+        public String accessToken = "";
+    }
+
+    public static String buildOAuthUrl(String authProvider, String appId, String redirectUri, String apiVersion) throws Exception {
+        String ver = version(apiVersion);
+        if ("IG_LOGIN".equals(authProvider)) {
+            return "https://api.instagram.com/oauth/authorize"
+                    + "?client_id=" + enc(appId.trim())
+                    + "&redirect_uri=" + enc(redirectUri.trim())
+                    + "&scope=" + enc("instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments,instagram_business_manage_insights")
+                    + "&response_type=code";
+        }
+        return "https://www.facebook.com/" + ver + "/dialog/oauth"
+                + "?client_id=" + enc(appId.trim())
+                + "&redirect_uri=" + enc(redirectUri.trim())
+                + "&scope=" + enc("instagram_basic,instagram_content_publish,instagram_manage_insights,instagram_manage_comments,pages_show_list,pages_read_engagement")
+                + "&response_type=code";
+    }
+
+    public static List<ResolvedAccount> exchangeOAuthCode(
+            String authProvider, String appId, String appSecret, String redirectUri, String code, String apiVersion) throws Exception {
+        String ver = version(apiVersion);
+        String cleanCode = code.trim();
+        if (cleanCode.contains("code=")) {
+            int idx = cleanCode.indexOf("code=") + 5;
+            String rest = cleanCode.substring(idx);
+            int amp = rest.indexOf('&');
+            if (amp >= 0) rest = rest.substring(0, amp);
+            cleanCode = rest;
+        }
+        int hash = cleanCode.indexOf('#');
+        if (hash >= 0) cleanCode = cleanCode.substring(0, hash);
+
+        String longToken;
+        if ("IG_LOGIN".equals(authProvider)) {
+            Map<String, String> form = new LinkedHashMap<>();
+            form.put("client_id", appId.trim());
+            form.put("client_secret", appSecret.trim());
+            form.put("grant_type", "authorization_code");
+            form.put("redirect_uri", redirectUri.trim());
+            form.put("code", cleanCode);
+            JSONObject r1 = request("POST", "https://api.instagram.com/oauth/access_token", form, appSecret);
+            String shortTok = r1.optString("access_token");
+            if (shortTok.isEmpty()) throw new IllegalStateException("No token returned by Instagram.");
+            longToken = shortTok;
+            try {
+                JSONObject r2 = request("GET",
+                        "https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=" + enc(appSecret.trim()) + "&access_token=" + enc(shortTok),
+                        null, appSecret);
+                String lt = r2.optString("access_token");
+                if (!lt.isEmpty()) longToken = lt;
+            } catch (Exception ignored) {}
+        } else {
+            JSONObject r1 = request("GET",
+                    "https://graph.facebook.com/" + ver + "/oauth/access_token?client_id=" + enc(appId.trim())
+                            + "&redirect_uri=" + enc(redirectUri.trim())
+                            + "&client_secret=" + enc(appSecret.trim())
+                            + "&code=" + enc(cleanCode),
+                    null, appSecret);
+            String shortTok = r1.optString("access_token");
+            if (shortTok.isEmpty()) throw new IllegalStateException("No token returned by Facebook.");
+            longToken = shortTok;
+            try {
+                JSONObject r2 = request("GET",
+                        "https://graph.facebook.com/" + ver + "/oauth/access_token?grant_type=fb_exchange_token&client_id=" + enc(appId.trim())
+                                + "&client_secret=" + enc(appSecret.trim())
+                                + "&fb_exchange_token=" + enc(shortTok),
+                        null, appSecret);
+                String lt = r2.optString("access_token");
+                if (!lt.isEmpty()) longToken = lt;
+            } catch (Exception ignored) {}
+        }
+        return resolveAccountsFromToken(authProvider, longToken, apiVersion);
+    }
+
+    public static List<ResolvedAccount> resolveAccountsFromToken(String authProvider, String token, String apiVersion) throws Exception {
+        String ver = version(apiVersion);
+        String cleanTok = token.trim();
+        List<ResolvedAccount> out = new ArrayList<>();
+        if ("IG_LOGIN".equals(authProvider)) {
+            JSONObject obj = request("GET",
+                    "https://graph.instagram.com/" + ver + "/me?fields=user_id,username,name,followers_count&access_token=" + enc(cleanTok),
+                    null, cleanTok);
+            ResolvedAccount r = new ResolvedAccount();
+            r.igUserId = obj.optString("user_id", obj.optString("id"));
+            r.username = obj.optString("username");
+            r.displayName = obj.optString("name", r.username);
+            r.followers = obj.optLong("followers_count");
+            r.accessToken = cleanTok;
+            if (r.igUserId.isEmpty()) throw new IllegalStateException("Meta API did not return user_id.");
+            out.add(r);
+        } else {
+            String nextUrl = "https://graph.facebook.com/" + ver + "/me/accounts?fields=name,instagram_business_account{id,username,name,followers_count}&limit=100&access_token=" + enc(cleanTok);
+            Set<String> seenIds = new HashSet<>();
+            Set<String> visitedUrls = new HashSet<>();
+            for (int page = 0; page < 10 && nextUrl != null && !nextUrl.isEmpty(); page++) {
+                if (!visitedUrls.add(nextUrl)) break;
+                JSONObject obj = request("GET", nextUrl, null, cleanTok);
+                JSONArray data = obj.optJSONArray("data");
+                if (data != null) {
+                    for (int i = 0; i < data.length(); i++) {
+                        JSONObject entry = data.optJSONObject(i);
+                        if (entry == null) continue;
+                        JSONObject ig = entry.optJSONObject("instagram_business_account");
+                        if (ig == null) continue;
+                        String id = ig.optString("id");
+                        if (id.isEmpty() || !seenIds.add(id.toLowerCase(Locale.US))) continue;
+                        ResolvedAccount r = new ResolvedAccount();
+                        r.igUserId = id;
+                        r.username = ig.optString("username");
+                        r.displayName = ig.optString("name", r.username);
+                        r.followers = ig.optLong("followers_count");
+                        r.accessToken = cleanTok;
+                        out.add(r);
+                    }
+                }
+                nextUrl = null;
+                JSONObject paging = obj.optJSONObject("paging");
+                if (paging != null) {
+                    String candidate = paging.optString("next", "");
+                    if (isTrustedFacebookUrl(candidate)) {
+                        nextUrl = candidate;
+                    }
+                }
+            }
+            if (out.isEmpty()) throw new IllegalStateException("No linked Instagram Business accounts found on this token.");
+        }
+        return out;
+    }
+
+    private static boolean isTrustedFacebookUrl(String urlStr) {
+        if (urlStr == null || urlStr.trim().isEmpty()) return false;
+        try {
+            URL u = new URL(urlStr.trim());
+            if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
+            String host = u.getHost();
+            if (host == null) return false;
+            String lower = host.toLowerCase(Locale.US);
+            return lower.equals("facebook.com") || lower.endsWith(".facebook.com");
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     public static String testConnection(Models.IgAccount acc, String token, String apiVersion) throws Exception {

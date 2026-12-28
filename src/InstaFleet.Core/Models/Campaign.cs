@@ -24,6 +24,7 @@ public sealed class PublishJob
     public string IdempotencyKey { get; set; } = string.Empty;
     public bool OverlayApplied { get; set; }
     public string OverlaySourceLabel { get; set; } = string.Empty;
+    public string VariantSummary { get; set; } = string.Empty;
     public string RenderedOverlayPath { get; set; } = string.Empty;
     public string RenderedMediaPath { get; set; } = string.Empty;
 
@@ -122,12 +123,14 @@ public sealed class PublishCampaign
     public bool ShareToFeed { get; set; } = true;
 
     public int StaggerSeconds { get; set; } = 15;
+    public int StaggerMaxSeconds { get; set; }
     public int MaxConcurrency { get; set; } = 2;
     public int MaxRetries { get; set; } = 3;
     public bool RespectDailyQuota { get; set; } = true;
     public bool DryRun { get; set; }
     public OverlayConfig? GlobalOverlay { get; set; }
     public bool UseAccountOverlayOverrides { get; set; } = true;
+    public PostVariationConfig? VariationConfig { get; set; }
 
     public List<PublishJob> Jobs { get; set; } = [];
 

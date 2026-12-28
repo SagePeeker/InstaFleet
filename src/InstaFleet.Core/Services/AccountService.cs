@@ -73,7 +73,8 @@ public sealed class AccountService
         InstagramAccount account,
         List<MediaPostRecord> allPosts,
         List<CommentRecord> allComments,
-        CancellationToken ct)
+        CancellationToken ct,
+        object? listSyncRoot = null)
     {
         var token = string.Empty;
         if (account.Mode == AccountMode.Live)
@@ -105,46 +106,20 @@ public sealed class AccountService
             account.LastSyncedAt = DateTimeOffset.UtcNow;
             account.LastError = string.Empty;
 
-            // Merge posts by (accountId, igMediaId) cleanly without duplicates.
-            foreach (var post in res.RecentMedia)
+            List<MediaPostRecord> accountPosts;
+            int unrepliedCount;
+            if (listSyncRoot is not null)
             {
-                var existing = allPosts.FirstOrDefault(p => p.AccountId == account.Id && p.IgMediaId == post.IgMediaId);
-                if (existing is null)
+                lock (listSyncRoot)
                 {
-                    allPosts.Add(post);
-                }
-                else
-                {
-                    existing.Views = post.Views;
-                    existing.Reach = post.Reach;
-                    existing.Likes = post.Likes;
-                    existing.CommentsCount = post.CommentsCount;
-                    existing.Shares = post.Shares;
-                    existing.Saves = post.Saves;
-                    existing.TotalInteractions = post.TotalInteractions;
-                    existing.ReelsSkipRate = post.ReelsSkipRate;
-                    existing.EngagementRate = post.EngagementRate;
-                    existing.FetchedAt = post.FetchedAt;
+                    MergePostsAndComments(account, res, allPosts, allComments, out accountPosts, out unrepliedCount);
                 }
             }
-
-            foreach (var c in res.Comments)
+            else
             {
-                var existing = allComments.FirstOrDefault(x => x.AccountId == account.Id && x.IgCommentId == c.IgCommentId);
-                if (existing is null)
-                {
-                    allComments.Add(c);
-                }
-                else
-                {
-                    existing.IsHidden = c.IsHidden;
-                    existing.LikeCount = c.LikeCount;
-                    existing.HasOwnerReply = c.HasOwnerReply;
-                    existing.Replies = c.Replies;
-                }
+                MergePostsAndComments(account, res, allPosts, allComments, out accountPosts, out unrepliedCount);
             }
 
-            var accountPosts = allPosts.Where(p => p.AccountId == account.Id).ToList();
             if (account.Mode == AccountMode.Live && accountPosts.Count > 0)
             {
                 account.TotalViews = accountPosts.Sum(p => p.Views);
@@ -185,7 +160,7 @@ public sealed class AccountService
                 }
             }
 
-            account.UnrepliedCommentsCount = allComments.Count(c => c.AccountId == account.Id && !c.HasOwnerReply && !c.IsHidden && !c.IsDeleted);
+            account.UnrepliedCommentsCount = unrepliedCount;
             account.Health = EvaluateHealth(account);
             return (true, $"Synced {account.Handle} ({account.FollowersCount:N0} followers, quota {account.QuotaDisplay}).", res);
         }
@@ -208,6 +183,57 @@ public sealed class AccountService
             account.Health = AccountHealth.Error;
             return (false, safe, null);
         }
+    }
+
+    private static void MergePostsAndComments(
+        InstagramAccount account,
+        AccountSyncResult res,
+        List<MediaPostRecord> allPosts,
+        List<CommentRecord> allComments,
+        out List<MediaPostRecord> accountPosts,
+        out int unrepliedCount)
+    {
+        // Merge posts by (accountId, igMediaId) cleanly without duplicates.
+        foreach (var post in res.RecentMedia)
+        {
+            var existing = allPosts.FirstOrDefault(p => p.AccountId == account.Id && p.IgMediaId == post.IgMediaId);
+            if (existing is null)
+            {
+                allPosts.Add(post);
+            }
+            else
+            {
+                existing.Views = post.Views;
+                existing.Reach = post.Reach;
+                existing.Likes = post.Likes;
+                existing.CommentsCount = post.CommentsCount;
+                existing.Shares = post.Shares;
+                existing.Saves = post.Saves;
+                existing.TotalInteractions = post.TotalInteractions;
+                existing.ReelsSkipRate = post.ReelsSkipRate;
+                existing.EngagementRate = post.EngagementRate;
+                existing.FetchedAt = post.FetchedAt;
+            }
+        }
+
+        foreach (var c in res.Comments)
+        {
+            var existing = allComments.FirstOrDefault(x => x.AccountId == account.Id && x.IgCommentId == c.IgCommentId);
+            if (existing is null)
+            {
+                allComments.Add(c);
+            }
+            else
+            {
+                existing.IsHidden = c.IsHidden;
+                existing.LikeCount = c.LikeCount;
+                existing.HasOwnerReply = c.HasOwnerReply;
+                existing.Replies = c.Replies;
+            }
+        }
+
+        accountPosts = allPosts.Where(p => p.AccountId == account.Id).ToList();
+        unrepliedCount = allComments.Count(c => c.AccountId == account.Id && !c.HasOwnerReply && !c.IsHidden && !c.IsDeleted);
     }
 
     public async Task<(bool Ok, string Message)> RefreshTokenAsync(InstagramAccount account, CancellationToken ct)

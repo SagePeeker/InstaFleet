@@ -90,6 +90,7 @@
                             <TextBlock Text="Settings &amp; Logs" />
                         </StackPanel>
                     </RadioButton>
+                    <Button Style="{StaticResource SecondaryButton}" Content="★ Setup Wizard" Margin="2,10,2,0" Padding="10,7" Command="{Binding OpenSetupWizardCommand}" />
                 </StackPanel>
             </DockPanel>
         </Border>

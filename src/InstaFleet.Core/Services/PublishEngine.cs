@@ -68,8 +68,14 @@ public sealed class PublishEngine
         bool dryRun,
         IReadOnlyList<InstagramAccount> targetAccounts,
         OverlayConfig? globalOverlay = null,
-        bool useAccountOverlayOverrides = true)
+        bool useAccountOverlayOverrides = true,
+        PostVariationConfig? variationConfig = null)
     {
+        var staggerMin = Math.Clamp(staggerSeconds, 0, 3600);
+        var staggerMax = variationConfig is { Enabled: true } && variationConfig.StaggerMaxSeconds > staggerMin
+            ? Math.Clamp(variationConfig.StaggerMaxSeconds, staggerMin, 3600)
+            : 0;
+
         var campaign = new PublishCampaign
         {
             Name = string.IsNullOrWhiteSpace(name) ? $"Campaign {DateTime.Now:MMM dd HH:mm}" : name.Trim(),
@@ -85,22 +91,27 @@ public sealed class PublishEngine
             CoverUrl = coverUrl?.Trim() ?? string.Empty,
             ThumbOffsetMs = Math.Max(0, thumbOffsetMs),
             ShareToFeed = shareToFeed,
-            StaggerSeconds = Math.Clamp(staggerSeconds, 0, 3600),
-            MaxConcurrency = Math.Clamp(maxConcurrency, 1, 5),
+            StaggerSeconds = staggerMin,
+            StaggerMaxSeconds = staggerMax,
+            MaxConcurrency = Math.Clamp(maxConcurrency, 1, 10),
             MaxRetries = Math.Clamp(maxRetries, 0, 5),
             RespectDailyQuota = respectDailyQuota,
             DryRun = dryRun,
             GlobalOverlay = globalOverlay?.Clone(),
-            UseAccountOverlayOverrides = useAccountOverlayOverrides
+            UseAccountOverlayOverrides = useAccountOverlayOverrides,
+            VariationConfig = variationConfig?.Clone()
         };
 
+        var orderedTargets = PostVariationEngine.OrderAccounts(targetAccounts, campaign.VariationConfig);
         var seenAccounts = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 0; i < targetAccounts.Count; i++)
+        for (var i = 0; i < orderedTargets.Count; i++)
         {
-            var acc = targetAccounts[i];
+            var acc = orderedTargets[i];
             if (!seenAccounts.Add(acc.Id)) continue; // Hard guard against duplicate account rows in one campaign.
 
-            var caption = CaptionTemplateEngine.Render(campaign.CaptionTemplate, acc, i, campaign.Hashtags);
+            var caption = PostVariationEngine.RenderVariedCaption(
+                campaign.CaptionTemplate, campaign.Hashtags, campaign.VariationConfig, acc, i);
+            var variantSummary = PostVariationEngine.BuildVariantSummary(campaign.VariationConfig, acc, i);
             var keySource = string.IsNullOrEmpty(campaign.MediaSha256)
                 ? (campaign.SourceType == MediaSourceType.LocalFile ? campaign.LocalFilePath : campaign.PublicMediaUrl)
                 : campaign.MediaSha256;
@@ -115,6 +126,7 @@ public sealed class PublishEngine
                 AccountMode = acc.Mode,
                 AuthProvider = acc.AuthProvider,
                 ResolvedCaption = caption,
+                VariantSummary = variantSummary,
                 IdempotencyKey = $"{campaign.Id}:{acc.Id}:{keySource}",
                 Status = JobStatus.Pending,
                 QuotaTotal = acc.QuotaTotal > 0 ? acc.QuotaTotal : 100
@@ -215,7 +227,7 @@ public sealed class PublishEngine
     {
         var ct = handle.Cts.Token;
         var settings = _settingsProvider();
-        var concurrency = Math.Clamp(campaign.MaxConcurrency, 1, 5);
+        var concurrency = Math.Clamp(campaign.MaxConcurrency, 1, 10);
         using var gate = new SemaphoreSlim(concurrency, concurrency);
         var staggerGate = new SemaphoreSlim(1, 1);
         var nextAllowedStart = DateTimeOffset.MinValue;
@@ -239,7 +251,7 @@ public sealed class PublishEngine
                 {
                     try
                     {
-                        await EnforceStaggerAsync(campaign.StaggerSeconds, staggerGate, () => nextAllowedStart, v => nextAllowedStart = v, ct).ConfigureAwait(false);
+                        await EnforceStaggerAsync(campaign.StaggerSeconds, campaign.StaggerMaxSeconds, staggerGate, () => nextAllowedStart, v => nextAllowedStart = v, ct).ConfigureAwait(false);
                         await ExecuteSingleJobAsync(campaign, jobRef, settings, ct).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -291,12 +303,13 @@ public sealed class PublishEngine
 
     private static async Task EnforceStaggerAsync(
         int staggerSeconds,
+        int staggerMaxSeconds,
         SemaphoreSlim staggerGate,
         Func<DateTimeOffset> getNext,
         Action<DateTimeOffset> setNext,
         CancellationToken ct)
     {
-        if (staggerSeconds <= 0) return;
+        if (staggerSeconds <= 0 && staggerMaxSeconds <= 0) return;
 
         await staggerGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -308,7 +321,8 @@ public sealed class PublishEngine
             {
                 await Task.Delay(delay, ct).ConfigureAwait(false);
             }
-            setNext(DateTimeOffset.UtcNow.AddSeconds(staggerSeconds));
+            var nextGap = PostVariationEngine.PickStaggerDelaySeconds(staggerSeconds, staggerMaxSeconds);
+            setNext(DateTimeOffset.UtcNow.AddSeconds(nextGap));
         }
         finally
         {
@@ -374,7 +388,8 @@ public sealed class PublishEngine
             campaign.UseAccountOverlayOverrides,
             account,
             jobIndex,
-            campaign.MediaSha256);
+            campaign.MediaSha256,
+            campaign.VariationConfig);
 
         var effectiveLocalFile = campaign.LocalFilePath;
         var effectiveFileSize = campaign.MediaFileSizeBytes;

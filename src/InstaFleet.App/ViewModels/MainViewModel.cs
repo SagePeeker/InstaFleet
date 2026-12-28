@@ -558,6 +558,87 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private BitmapSource? _overlayPreviewBitmap;
     public BitmapSource? OverlayPreviewBitmap { get => _overlayPreviewBitmap; set => SetProperty(ref _overlayPreviewBitmap, value); }
 
+    private int _previewAccountIndex;
+    private string _overlayPreviewLabel = "Account #1";
+    public string OverlayPreviewLabel { get => _overlayPreviewLabel; set => SetProperty(ref _overlayPreviewLabel, value); }
+
+    // ==================== POST VARIATIONS (100-500 UNIQUE POSTS) ====================
+    public PostVariationConfig VariationConfig { get; } = new();
+
+    public bool VariationsEnabled
+    {
+        get => VariationConfig.Enabled;
+        set { if (VariationConfig.Enabled != value) { VariationConfig.Enabled = value; OnPropertyChanged(); OnPropertyChanged(nameof(VariationStatusBadge)); UpdateCaptionPreview(); } }
+    }
+    public bool VarRotateThemes
+    {
+        get => VariationConfig.AutoRotateOverlayThemes;
+        set { if (VariationConfig.AutoRotateOverlayThemes != value) { VariationConfig.AutoRotateOverlayThemes = value; OnPropertyChanged(); UpdateCaptionPreview(); } }
+    }
+    public bool VarRotateLayout
+    {
+        get => VariationConfig.RotateOverlayLayout;
+        set { if (VariationConfig.RotateOverlayLayout != value) { VariationConfig.RotateOverlayLayout = value; OnPropertyChanged(); RefreshOverlayPreview(); } }
+    }
+    public bool VarRotateCorner
+    {
+        get => VariationConfig.RotateLogoCorner;
+        set { if (VariationConfig.RotateLogoCorner != value) { VariationConfig.RotateLogoCorner = value; OnPropertyChanged(); RefreshOverlayPreview(); } }
+    }
+    public bool VarShuffleHashtags
+    {
+        get => VariationConfig.AutoShuffleHashtags;
+        set { if (VariationConfig.AutoShuffleHashtags != value) { VariationConfig.AutoShuffleHashtags = value; OnPropertyChanged(); UpdateCaptionPreview(); } }
+    }
+    public bool VarShuffleOrder
+    {
+        get => VariationConfig.ShuffleAccountOrder;
+        set { if (VariationConfig.ShuffleAccountOrder != value) { VariationConfig.ShuffleAccountOrder = value; OnPropertyChanged(); } }
+    }
+    public bool VarVideoVisuals
+    {
+        get => VariationConfig.EnableVideoVisualVariants;
+        set { if (VariationConfig.EnableVideoVisualVariants != value) { VariationConfig.EnableVideoVisualVariants = value; OnPropertyChanged(); RefreshOverlayPreview(); } }
+    }
+    public int VarStaggerMaxSeconds
+    {
+        get => VariationConfig.StaggerMaxSeconds;
+        set { if (VariationConfig.StaggerMaxSeconds != value) { VariationConfig.StaggerMaxSeconds = Math.Clamp(value, 0, 3600); OnPropertyChanged(); } }
+    }
+    public int VarSeed
+    {
+        get => VariationConfig.VariantSeed;
+        set { if (VariationConfig.VariantSeed != value) { VariationConfig.VariantSeed = value; OnPropertyChanged(); UpdateCaptionPreview(); } }
+    }
+    public string VarHeadingVariants
+    {
+        get => VariationConfig.HeadingVariants;
+        set { if (VariationConfig.HeadingVariants != value) { VariationConfig.HeadingVariants = value; OnPropertyChanged(); RefreshOverlayPreview(); } }
+    }
+    public string VarCtaVariants
+    {
+        get => VariationConfig.CtaVariants;
+        set { if (VariationConfig.CtaVariants != value) { VariationConfig.CtaVariants = value; OnPropertyChanged(); RefreshOverlayPreview(); } }
+    }
+    public string VarCaptionVariants
+    {
+        get => VariationConfig.CaptionVariants;
+        set { if (VariationConfig.CaptionVariants != value) { VariationConfig.CaptionVariants = value; OnPropertyChanged(); UpdateCaptionPreview(); } }
+    }
+    public string VarHashtagPools
+    {
+        get => VariationConfig.HashtagPools;
+        set { if (VariationConfig.HashtagPools != value) { VariationConfig.HashtagPools = value; OnPropertyChanged(); UpdateCaptionPreview(); } }
+    }
+    public string VariationStatusBadge => VariationsEnabled
+        ? $"Variations ON • Seed {VarSeed}"
+        : "Variations OFF";
+
+    public RelayCommand ApplySmartVariationPresetCommand { get; private set; } = null!;
+    public RelayCommand RerollVariationSeedCommand { get; private set; } = null!;
+    public RelayCommand PreviewPrevAccountCommand { get; private set; } = null!;
+    public RelayCommand PreviewNextAccountCommand { get; private set; } = null!;
+
     private string _overlayValidationText = string.Empty;
     public string OverlayValidationText { get => _overlayValidationText; set => SetProperty(ref _overlayValidationText, value); }
 
@@ -711,6 +792,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ? "Encrypted secret saved (DPAPI)"
         : "Not configured";
 
+    private string _instagramAppSecretInput = string.Empty;
+    public string InstagramAppSecretInput { get => _instagramAppSecretInput; set => SetProperty(ref _instagramAppSecretInput, value); }
+
+    public string InstagramAppSecretStatus => WindowsDpapiSecretProtector.IsProtected(_state.Settings.EncryptedInstagramAppSecret)
+        ? "Encrypted secret saved (DPAPI)"
+        : "Not configured";
+
+    public string OAuthRedirectUriDisplay => OAuthLoginHelper.GetRedirectUri(_state.Settings.OAuthCallbackPort);
+
     // ==================== COMMANDS ====================
     public RelayCommand NavigateCommand { get; private set; } = null!;
     public RelayCommand DismissToastCommand { get; private set; } = null!;
@@ -749,6 +839,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand OpenLocalFileCommand { get; private set; } = null!;
     public RelayCommand RecheckFfmpegCommand { get; private set; } = null!;
     public RelayCommand CopyFfmpegInstallCommand { get; private set; } = null!;
+    public RelayCommand InstallFfmpegCommand { get; private set; } = null!;
+    public RelayCommand OpenSetupWizardCommand { get; private set; } = null!;
+    public RelayCommand OpenSetupGuideCommand { get; private set; } = null!;
+
+    public bool ShouldShowSetupWizardOnStartup =>
+        !_state.Settings.HasCompletedSetupWizard &&
+        _state.Accounts.Count == 0 &&
+        string.IsNullOrWhiteSpace(_state.Settings.MetaAppId) &&
+        string.IsNullOrWhiteSpace(_state.Settings.InstagramAppId);
 
     private void WireCommands()
     {
@@ -824,9 +923,60 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RecheckFfmpegCommand = new RelayCommand(RefreshFfmpegStatus);
         CopyFfmpegInstallCommand = new RelayCommand(() =>
         {
-            Clipboard.SetText("winget install Gyan.FFmpeg");
-            ShowToast("Copied 'winget install Gyan.FFmpeg' to clipboard. Run it in PowerShell, then click Re-check.");
+            Clipboard.SetText("winget install --id Gyan.FFmpeg -e");
+            ShowToast("Copied 'winget install --id Gyan.FFmpeg -e' to clipboard.");
         });
+        InstallFfmpegCommand = new RelayCommand(InstallFfmpegViaWinget);
+        OpenSetupWizardCommand = new RelayCommand(() =>
+        {
+            var dlg = new Views.SetupWizardDialog(this) { Owner = Application.Current?.MainWindow };
+            dlg.ShowDialog();
+        });
+        OpenSetupGuideCommand = new RelayCommand(OpenSetupGuide);
+        ApplySmartVariationPresetCommand = new RelayCommand(() =>
+        {
+            PostVariationEngine.ApplySmartPreset(VariationConfig);
+            if (!GlobalOverlay.Enabled) GlobalOverlay.Enabled = true;
+            NotifyVariationProps();
+            OnPropertyChanged(nameof(OverlayEnabled));
+            UpdateCaptionPreview();
+            ShowToast("Loaded Smart Variations preset (8 palettes, headings, CTAs, captions, video tweaks, 15–40s jitter).");
+        });
+        RerollVariationSeedCommand = new RelayCommand(() =>
+        {
+            VariationConfig.VariantSeed = Random.Shared.Next(1, 999999);
+            OnPropertyChanged(nameof(VarSeed));
+            OnPropertyChanged(nameof(VariationStatusBadge));
+            UpdateCaptionPreview();
+        });
+        PreviewPrevAccountCommand = new RelayCommand(() => StepPreviewAccount(-1));
+        PreviewNextAccountCommand = new RelayCommand(() => StepPreviewAccount(1));
+    }
+
+    private void NotifyVariationProps()
+    {
+        OnPropertyChanged(nameof(VariationsEnabled));
+        OnPropertyChanged(nameof(VarRotateThemes));
+        OnPropertyChanged(nameof(VarRotateLayout));
+        OnPropertyChanged(nameof(VarRotateCorner));
+        OnPropertyChanged(nameof(VarShuffleHashtags));
+        OnPropertyChanged(nameof(VarShuffleOrder));
+        OnPropertyChanged(nameof(VarVideoVisuals));
+        OnPropertyChanged(nameof(VarStaggerMaxSeconds));
+        OnPropertyChanged(nameof(VarSeed));
+        OnPropertyChanged(nameof(VarHeadingVariants));
+        OnPropertyChanged(nameof(VarCtaVariants));
+        OnPropertyChanged(nameof(VarCaptionVariants));
+        OnPropertyChanged(nameof(VarHashtagPools));
+        OnPropertyChanged(nameof(VariationStatusBadge));
+    }
+
+    private void StepPreviewAccount(int delta)
+    {
+        var count = Math.Max(1, _state.Accounts.Count(a => a.IsSelected));
+        if (count == 1 && _state.Accounts.Count > 0) count = _state.Accounts.Count;
+        _previewAccountIndex = (_previewAccountIndex + delta + count) % count;
+        UpdateCaptionPreview();
     }
 
     // ==================== INITIALIZATION & PERSISTENCE ====================
@@ -905,7 +1055,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (_isDirtySaveQueued) return;
             _isDirtySaveQueued = true;
         }
-        await Task.Delay(180).ConfigureAwait(false);
+        await Task.Delay(500).ConfigureAwait(false);
         lock (_stateLock) { _isDirtySaveQueued = false; }
         await SaveStateAsync().ConfigureAwait(false);
     }
@@ -1147,17 +1297,33 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private InstagramAccount GetPreviewAccount(out int index, out int totalCount)
+    {
+        var pool = _state.Accounts.Where(a => a.IsSelected).ToList();
+        if (pool.Count == 0) pool = _state.Accounts.ToList();
+        if (pool.Count == 0)
+        {
+            index = 0;
+            totalCount = 1;
+            return new InstagramAccount { Username = "your_account", DisplayName = "Your Account", Group = "Brands" };
+        }
+        totalCount = pool.Count;
+        index = Math.Clamp(_previewAccountIndex % totalCount, 0, totalCount - 1);
+        return pool[index];
+    }
+
     private void UpdateCaptionPreview()
     {
-        var sampleAccount = _state.Accounts.FirstOrDefault(a => a.IsSelected) ?? _state.Accounts.FirstOrDefault();
-        if (sampleAccount is null)
+        var sampleAccount = GetPreviewAccount(out var idx, out _);
+        if (_state.Accounts.Count == 0)
         {
-            CaptionPreviewSample = "(Add or select an account to preview expanded caption tokens.)";
+            CaptionPreviewSample = "(Add or select an account to preview expanded caption & variation tokens.)";
             CaptionPreviewSummary = "0 / 2,200 chars";
             CaptionPreviewWarning = string.Empty;
+            RefreshOverlayPreview();
             return;
         }
-        var rendered = CaptionTemplateEngine.Render(CaptionTemplate, sampleAccount, 0, HashtagsText);
+        var rendered = PostVariationEngine.RenderVariedCaption(CaptionTemplate, HashtagsText, VariationConfig, sampleAccount, idx);
         var val = CaptionTemplateEngine.Validate(rendered);
         CaptionPreviewSample = rendered;
         CaptionPreviewSummary = $"{val.CharacterCount} / 2,200 chars • {val.HashtagCount} hashtags • {val.MentionCount} mentions";
@@ -1209,7 +1375,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // Validate caption across ALL targeted accounts before creating a single job!
         for (var i = 0; i < targets.Count; i++)
         {
-            var rendered = CaptionTemplateEngine.Render(CaptionTemplate, targets[i], i, HashtagsText);
+            var rendered = PostVariationEngine.RenderVariedCaption(CaptionTemplate, HashtagsText, VariationConfig, targets[i], i);
             var cv = CaptionTemplateEngine.Validate(rendered);
             if (!cv.IsValid)
             {
@@ -1251,7 +1417,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             DryRunMode,
             targets,
             GlobalOverlay,
-            UseAccountOverlayOverrides);
+            UseAccountOverlayOverrides,
+            VariationConfig);
 
         _state.Campaigns.Insert(0, campaign);
         RebuildCampaigns();
@@ -1348,6 +1515,216 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         return await _liveGateway.TestConnectionAsync(account, plaintextToken, CancellationToken.None);
     }
 
+    public async Task<List<ResolvedProfileInfo>> ResolveAccountsFromTokenAsync(AuthProvider provider, string plaintextToken)
+    {
+        return await OAuthLoginHelper.ResolveAccountsFromTokenAsync(
+            _http, provider, plaintextToken, _state.Settings.GraphApiVersion, CancellationToken.None);
+    }
+
+    public async Task<int> SignInViaBrowserOAuthAsync(AuthProvider provider, string group, Action<string> onStatus, CancellationToken ct)
+    {
+        var isIg = provider == AuthProvider.InstagramLoginGraph;
+        var appId = (isIg ? _state.Settings.InstagramAppId : _state.Settings.MetaAppId)?.Trim() ?? string.Empty;
+        var encSecret = isIg ? _state.Settings.EncryptedInstagramAppSecret : _state.Settings.EncryptedMetaAppSecret;
+        if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(encSecret))
+        {
+            throw new InvalidOperationException(
+                isIg
+                    ? "Enter your Instagram App ID & App Secret once under Settings & Logs first (from Meta Dashboard → Instagram → API setup with Instagram login)."
+                    : "Enter your Meta App ID & App Secret once under Settings & Logs first.");
+        }
+
+        var appSecret = _protector.Unprotect(encSecret);
+        if (string.IsNullOrWhiteSpace(appSecret))
+            throw new InvalidOperationException("Saved App Secret could not be decrypted. Re-enter it in Settings & Logs.");
+
+        var redirectUri = OAuthLoginHelper.GetRedirectUri(_state.Settings.OAuthCallbackPort);
+        var state = OAuthLoginHelper.GenerateCsrfState();
+        var authUrl = OAuthLoginHelper.BuildAuthorizeUrl(provider, appId, redirectUri, state, _state.Settings.GraphApiVersion);
+
+        onStatus("Opening official Instagram/Meta login in your browser — enter username, password & 2FA there...");
+        var callbackTask = OAuthLoginHelper.WaitForCallbackCodeAsync(_state.Settings.OAuthCallbackPort, state, TimeSpan.FromMinutes(3), ct);
+        Process.Start(new ProcessStartInfo(authUrl) { UseShellExecute = true });
+
+        var code = await callbackTask;
+        onStatus("Authorization received! Exchanging for 60-day token & loading account info...");
+
+        var profiles = await OAuthLoginHelper.ExchangeCodeAndResolveAsync(
+            _http, provider, appId, appSecret, redirectUri, code, _state.Settings.GraphApiVersion, ct);
+
+        var added = await UpsertResolvedProfilesAsync(profiles, group, "");
+        AddAudit(AuditLevel.Success, "OAuth", "", "", $"Connected {added} account(s) via official {provider} browser sign-in.");
+        ShowToast($"Connected {added} account(s) cleanly via official login!");
+        return added;
+    }
+
+    public async Task<int> CompleteManualOAuthCodeAsync(AuthProvider provider, string group, string redirectUri, string codeOrUrl, CancellationToken ct)
+    {
+        var isIg = provider == AuthProvider.InstagramLoginGraph;
+        var appId = (isIg ? _state.Settings.InstagramAppId : _state.Settings.MetaAppId)?.Trim() ?? string.Empty;
+        var encSecret = isIg ? _state.Settings.EncryptedInstagramAppSecret : _state.Settings.EncryptedMetaAppSecret;
+        if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(encSecret))
+            throw new InvalidOperationException("Save your App ID & App Secret under Settings & Logs first.");
+        var appSecret = _protector.Unprotect(encSecret);
+        if (string.IsNullOrWhiteSpace(appSecret))
+            throw new InvalidOperationException("Saved App Secret could not be decrypted. Re-enter it in Settings & Logs.");
+
+        var code = OAuthLoginHelper.ExtractCodeFromInput(codeOrUrl);
+        if (string.IsNullOrWhiteSpace(code))
+            throw new InvalidOperationException("Could not find an authorization code in that URL.");
+
+        var profiles = await OAuthLoginHelper.ExchangeCodeAndResolveAsync(
+            _http, provider, appId, appSecret, redirectUri, code, _state.Settings.GraphApiVersion, ct);
+        var added = await UpsertResolvedProfilesAsync(profiles, group, "");
+        AddAudit(AuditLevel.Success, "OAuth", "", "", $"Connected {added} account(s) via pasted OAuth redirect URL ({provider}).");
+        ShowToast($"Connected {added} account(s) cleanly!");
+        return added;
+    }
+
+    public async Task<int> UpsertResolvedProfilesAsync(IEnumerable<ResolvedProfileInfo> profiles, string group, string notes)
+    {
+        var count = 0;
+        var cleanGroup = string.IsNullOrWhiteSpace(group) ? "Brands" : group.Trim();
+        lock (_stateLock)
+        {
+            foreach (var p in profiles)
+            {
+                var existing = _state.Accounts.FirstOrDefault(a => string.Equals(a.IgUserId, p.IgUserId, StringComparison.OrdinalIgnoreCase));
+                if (existing is null)
+                {
+                    _state.DeletedAccountIds.RemoveAll(d => string.Equals(d, p.IgUserId, StringComparison.OrdinalIgnoreCase));
+                    _state.Accounts.Add(new InstagramAccount
+                    {
+                        IgUserId = p.IgUserId,
+                        Username = p.Username,
+                        DisplayName = p.DisplayName,
+                        Group = cleanGroup,
+                        Notes = notes ?? string.Empty,
+                        Mode = AccountMode.Live,
+                        AuthProvider = p.AuthProvider,
+                        EncryptedAccessToken = _protector.Protect(p.AccessToken),
+                        TokenExpiresAt = p.TokenExpiresAt,
+                        FollowersCount = p.FollowersCount,
+                        Health = AccountHealth.Healthy,
+                        UpdatedAt = DateTimeOffset.UtcNow
+                    });
+                }
+                else
+                {
+                    existing.Username = string.IsNullOrWhiteSpace(p.Username) ? existing.Username : p.Username;
+                    existing.EncryptedAccessToken = _protector.Protect(p.AccessToken);
+                    if (p.TokenExpiresAt.HasValue) existing.TokenExpiresAt = p.TokenExpiresAt;
+                    existing.FollowersCount = p.FollowersCount;
+                    existing.Health = AccountHealth.Healthy;
+                    existing.LastError = string.Empty;
+                    existing.UpdatedAt = DateTimeOffset.UtcNow;
+                }
+                count++;
+            }
+        }
+        RebuildAllCollections();
+        await SaveStateAsync();
+        return count;
+    }
+
+    public async Task<string> BulkImportTokensAsync(string rawLines, AuthProvider provider, string defaultGroup, Action<string> onProgress)
+    {
+        var lines = rawLines
+            .Replace("\r\n", "\n")
+            .Replace('\r', '\n')
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(l => l.Length > 10 && !l.StartsWith('#'))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (lines.Count == 0)
+            throw new InvalidOperationException("No valid token lines found.");
+
+        using var gate = new SemaphoreSlim(5, 5);
+        var resolvedBag = new System.Collections.Concurrent.ConcurrentBag<(ResolvedProfileInfo Info, string Group)>();
+        var done = 0;
+        var failed = 0;
+        var firstError = string.Empty;
+
+        var tasks = lines.Select(async line =>
+        {
+            await gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                var grp = defaultGroup;
+                var tok = line;
+                var colon = line.IndexOf(':');
+                if (colon > 0 && colon < 32 && !line[..colon].Contains("http", StringComparison.OrdinalIgnoreCase))
+                {
+                    grp = line[..colon].Trim();
+                    tok = line[(colon + 1)..].Trim();
+                }
+                var list = await OAuthLoginHelper.ResolveAccountsFromTokenAsync(_http, provider, tok, _state.Settings.GraphApiVersion, CancellationToken.None).ConfigureAwait(false);
+                foreach (var item in list)
+                    resolvedBag.Add((item, string.IsNullOrWhiteSpace(grp) ? defaultGroup : grp));
+            }
+            catch (Exception ex)
+            {
+                Interlocked.Increment(ref failed);
+                if (string.IsNullOrEmpty(firstError)) firstError = WindowsDpapiSecretProtector.Redact(ex.Message);
+            }
+            finally
+            {
+                var d = Interlocked.Increment(ref done);
+                onProgress($"Checking token {d}/{lines.Count} ({resolvedBag.Count} accounts found, {failed} failed)...");
+                gate.Release();
+            }
+        });
+        await Task.WhenAll(tasks);
+
+        var addedOrUpdated = 0;
+        lock (_stateLock)
+        {
+            foreach (var (p, grp) in resolvedBag)
+            {
+                var existing = _state.Accounts.FirstOrDefault(a => string.Equals(a.IgUserId, p.IgUserId, StringComparison.OrdinalIgnoreCase));
+                if (existing is null)
+                {
+                    _state.DeletedAccountIds.RemoveAll(d => string.Equals(d, p.IgUserId, StringComparison.OrdinalIgnoreCase));
+                    _state.Accounts.Add(new InstagramAccount
+                    {
+                        IgUserId = p.IgUserId,
+                        Username = p.Username,
+                        DisplayName = p.DisplayName,
+                        Group = grp,
+                        Mode = AccountMode.Live,
+                        AuthProvider = p.AuthProvider,
+                        EncryptedAccessToken = _protector.Protect(p.AccessToken),
+                        FollowersCount = p.FollowersCount,
+                        Health = AccountHealth.Healthy,
+                        UpdatedAt = DateTimeOffset.UtcNow
+                    });
+                }
+                else
+                {
+                    existing.EncryptedAccessToken = _protector.Protect(p.AccessToken);
+                    existing.FollowersCount = p.FollowersCount;
+                    existing.Health = AccountHealth.Healthy;
+                    existing.LastError = string.Empty;
+                    existing.UpdatedAt = DateTimeOffset.UtcNow;
+                }
+                addedOrUpdated++;
+            }
+        }
+
+        if (addedOrUpdated > 0)
+        {
+            AddAudit(failed == 0 ? AuditLevel.Success : AuditLevel.Warning, "BulkImport", "", "",
+                $"Bulk token import: {addedOrUpdated} connected/updated from {lines.Count} line(s), {failed} failed.");
+            RebuildAllCollections();
+            await SaveStateAsync();
+        }
+        var summary = $"Connected/updated {addedOrUpdated} account(s) from {lines.Count} token line(s)" +
+                      (failed > 0 ? $" • {failed} failed ({firstError})" : "!");
+        ShowToast(summary, failed > 0 && addedOrUpdated == 0);
+        return summary;
+    }
+
     public CsvImportResult ValidateCsvImport(string content) =>
         CsvAccountService.ParseAndValidate(content, _protector, _state.Accounts.Select(a => a.IgUserId));
 
@@ -1394,14 +1771,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IsBusy = true;
         var okCount = 0;
         var failCount = 0;
+        var doneCount = 0;
+        using var gate = new SemaphoreSlim(4, 4);
         try
         {
-            for (var i = 0; i < targets.Count; i++)
+            var tasks = targets.Select(async acc =>
             {
-                BusyLabel = $"Syncing {i + 1}/{targets.Count}: {targets[i].Handle}...";
-                var (ok, _, _) = await _accountService.SyncAccountAsync(targets[i], _state.MediaPosts, _state.Comments, CancellationToken.None);
-                if (ok) okCount++; else failCount++;
-            }
+                await gate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    var (ok, _, _) = await _accountService.SyncAccountAsync(acc, _state.MediaPosts, _state.Comments, CancellationToken.None, _stateLock).ConfigureAwait(false);
+                    if (ok) Interlocked.Increment(ref okCount); else Interlocked.Increment(ref failCount);
+                }
+                finally
+                {
+                    var d = Interlocked.Increment(ref doneCount);
+                    _ = _dispatcher.BeginInvoke(() => BusyLabel = $"Syncing {d}/{targets.Count}: {acc.Handle}...");
+                    gate.Release();
+                }
+            });
+            await Task.WhenAll(tasks);
             AddAudit(failCount == 0 ? AuditLevel.Success : AuditLevel.Warning, "Sync", "", "", $"Bulk sync finished: {okCount} OK, {failCount} failed.");
             ApplyAccountFilter();
             ApplyCommentsFilter();
@@ -1565,11 +1954,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _state.Settings.EncryptedMetaAppSecret = _protector.Protect(MetaAppSecretInput.Trim());
             MetaAppSecretInput = string.Empty;
         }
+        if (!string.IsNullOrWhiteSpace(InstagramAppSecretInput))
+        {
+            _state.Settings.EncryptedInstagramAppSecret = _protector.Protect(InstagramAppSecretInput.Trim());
+            InstagramAppSecretInput = string.Empty;
+        }
         _state.Settings.DefaultStaggerSeconds = Math.Clamp(_state.Settings.DefaultStaggerSeconds, 0, 3600);
-        _state.Settings.DefaultMaxConcurrency = Math.Clamp(_state.Settings.DefaultMaxConcurrency, 1, 5);
+        _state.Settings.DefaultMaxConcurrency = Math.Clamp(_state.Settings.DefaultMaxConcurrency, 1, 10);
         _state.Settings.DefaultMaxRetries = Math.Clamp(_state.Settings.DefaultMaxRetries, 0, 5);
         OnPropertyChanged(nameof(Settings));
         OnPropertyChanged(nameof(MetaAppSecretStatus));
+        OnPropertyChanged(nameof(InstagramAppSecretStatus));
+        OnPropertyChanged(nameof(OAuthRedirectUriDisplay));
         RefreshFfmpegStatus();
         await SaveStateAsync();
         ShowToast("Settings saved securely (App Secret DPAPI-encrypted).");
@@ -1707,7 +2103,70 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IsFfmpegAvailable = found is not null;
         FfmpegStatusText = found is not null
             ? $"FFmpeg Ready: {found}"
-            : "FFmpeg not found — Image overlays work natively; video overlays need FFmpeg (winget install Gyan.FFmpeg).";
+            : "FFmpeg not found — Image overlays work natively; video overlays need FFmpeg (click 1-Click Install FFmpeg).";
+    }
+
+    public void InstallFfmpegViaWinget()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("powershell.exe",
+                "-NoExit -Command \"Write-Host 'Installing FFmpeg via winget...'; winget install --id Gyan.FFmpeg -e --accept-package-agreements --accept-source-agreements; Write-Host ''; Write-Host 'Done! Return to InstaFleet and click Re-check.' -ForegroundColor Green\"")
+            { UseShellExecute = true });
+            ShowToast("Opened PowerShell to install FFmpeg. Return and click Re-check when complete.");
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Could not launch installer: {ex.Message}. Run 'winget install --id Gyan.FFmpeg -e' manually.", true);
+        }
+    }
+
+    public void OpenMetaDevelopersPortal()
+    {
+        Process.Start(new ProcessStartInfo("https://developers.facebook.com/apps") { UseShellExecute = true });
+    }
+
+    public void OpenSetupGuide()
+    {
+        try
+        {
+            var baseDir = AppContext.BaseDirectory;
+            var localGuide = Path.Combine(baseDir, "SETUP_GUIDE.md");
+            if (File.Exists(localGuide))
+            {
+                Process.Start(new ProcessStartInfo(localGuide) { UseShellExecute = true });
+                return;
+            }
+            var parentGuide = Path.Combine(Directory.GetParent(baseDir.TrimEnd(Path.DirectorySeparatorChar))?.FullName ?? baseDir, "SETUP_GUIDE.md");
+            if (File.Exists(parentGuide))
+            {
+                Process.Start(new ProcessStartInfo(parentGuide) { UseShellExecute = true });
+                return;
+            }
+            Process.Start(new ProcessStartInfo("https://github.com/SagePeeker/InstaFleet#readme") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Could not open Setup Guide: {ex.Message}", true);
+        }
+    }
+
+    public async Task SaveWizardAppCredentialsAsync(string igAppId, string igSecret, string fbAppId, string fbSecret)
+    {
+        if (!string.IsNullOrWhiteSpace(igAppId)) _state.Settings.InstagramAppId = igAppId.Trim();
+        if (!string.IsNullOrWhiteSpace(igSecret)) _state.Settings.EncryptedInstagramAppSecret = _protector.Protect(igSecret.Trim());
+        if (!string.IsNullOrWhiteSpace(fbAppId)) _state.Settings.MetaAppId = fbAppId.Trim();
+        if (!string.IsNullOrWhiteSpace(fbSecret)) _state.Settings.EncryptedMetaAppSecret = _protector.Protect(fbSecret.Trim());
+        OnPropertyChanged(nameof(Settings));
+        OnPropertyChanged(nameof(MetaAppSecretStatus));
+        OnPropertyChanged(nameof(InstagramAppSecretStatus));
+        await SaveStateAsync();
+    }
+
+    public async Task MarkSetupWizardCompletedAsync(bool completed)
+    {
+        _state.Settings.HasCompletedSetupWizard = completed;
+        await SaveStateAsync();
     }
 
     public void RefreshOverlayPreview()
@@ -1722,15 +2181,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OverlayValidationText = string.Join("  •  ", msgs);
         OnPropertyChanged(nameof(OverlayStatusBadge));
 
-        var previewAccount = _state.Accounts.FirstOrDefault(a => a.IsSelected)
-                             ?? _state.Accounts.FirstOrDefault()
-                             ?? new InstagramAccount { Username = "your_account", DisplayName = "Your Account", Group = "Brands" };
-        var effective = OverlayConfigResolver.Resolve(GlobalOverlay, UseAccountOverlayOverrides, previewAccount, 0);
+        var previewAccount = GetPreviewAccount(out var pvIndex, out var pvTotal);
+        var variantTag = VariationsEnabled ? $" • {PostVariationEngine.BuildVariantSummary(VariationConfig, previewAccount, pvIndex)}" : "";
+        OverlayPreviewLabel = $"#{pvIndex + 1}/{pvTotal} {previewAccount.Handle}{variantTag}";
+        var effective = OverlayConfigResolver.Resolve(GlobalOverlay, UseAccountOverlayOverrides, previewAccount, pvIndex, variations: VariationConfig);
         if (effective is null)
         {
             var previewStub = GlobalOverlay.Clone();
             previewStub.Enabled = true;
-            effective = OverlayConfigResolver.Resolve(previewStub, false, previewAccount, 0);
+            effective = OverlayConfigResolver.Resolve(previewStub, false, previewAccount, pvIndex, variations: VariationConfig);
         }
         if (effective is not null)
             OverlayPreviewBitmap = WpfOverlayRenderer.RenderPreviewBitmap(effective, 250);

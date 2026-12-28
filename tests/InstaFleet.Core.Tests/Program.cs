@@ -1,5 +1,8 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using InstaFleet.Core.Models;
 using InstaFleet.Core.Security;
 using InstaFleet.Core.Services;
@@ -666,6 +669,276 @@ await RunAsync("LanSyncServer loopback ping, HMAC auth & encrypted two-way sync"
         AssertEq(pcState.Accounts.Count, 2, "PC state persisted mobile account");
     }
     finally { server.Stop(); }
+});
+
+await RunAsync("OAuthLoginHelper authorize URLs, CSRF state & redirect URI", () =>
+{
+    var s1 = OAuthLoginHelper.GenerateCsrfState();
+    var s2 = OAuthLoginHelper.GenerateCsrfState();
+    Assert(s1.Length == 48 && s1 != s2, "CSRF state must be unique 48-hex token");
+
+    var redir = OAuthLoginHelper.GetRedirectUri(47822);
+    AssertEq(redir, "http://127.0.0.1:47822/oauth/callback", "Redirect URI must match loopback format");
+
+    var igUrl = OAuthLoginHelper.BuildAuthorizeUrl(AuthProvider.InstagramLoginGraph, "123456789", redir, s1, "v27.0");
+    Assert(igUrl.StartsWith("https://api.instagram.com/oauth/authorize") && igUrl.Contains("instagram_business_basic") && igUrl.Contains($"state={s1}"), "IG authorize URL valid");
+
+    var fbUrl = OAuthLoginHelper.BuildAuthorizeUrl(AuthProvider.FacebookBusinessGraph, "987654321", redir, s2, "v27.0");
+    Assert(fbUrl.StartsWith("https://www.facebook.com/v27.0/dialog/oauth") && fbUrl.Contains("instagram_content_publish") && fbUrl.Contains($"state={s2}"), "FB authorize URL valid");
+    return Task.CompletedTask;
+});
+
+await RunAsync("OAuthLoginHelper auto-resolves IG User ID from token (IG Login & FB Business)", async () =>
+{
+    var handler = new FakeHttpHandler(req =>
+    {
+        var u = req.RequestUri!.ToString();
+        if (u.Contains("graph.instagram.com") && u.Contains("/me?"))
+            return FakeHttpHandler.Json("""{"user_id":"17841409988776655","username":"auto_ig_user","name":"Auto IG","followers_count":12400}""");
+        if (u.Contains("graph.facebook.com") && u.Contains("/me/accounts"))
+            return FakeHttpHandler.Json("""{"data":[{"name":"Page A","instagram_business_account":{"id":"1784140111","username":"brand_a","name":"Brand A","followers_count":500}},{"name":"Page B"}]}""");
+        return FakeHttpHandler.Json("""{"error":{"message":"unexpected"}}""", HttpStatusCode.BadRequest);
+    });
+    using var http = new HttpClient(handler);
+
+    var ig = await OAuthLoginHelper.ResolveAccountsFromTokenAsync(http, AuthProvider.InstagramLoginGraph, "IGAA_test_tok_12345", "v27.0", CancellationToken.None);
+    AssertEq(ig.Count, 1, "IG Login resolves 1 account");
+    AssertEq(ig[0].IgUserId, "17841409988776655", "IG user_id parsed");
+    AssertEq(ig[0].Username, "auto_ig_user", "IG username parsed");
+
+    var fb = await OAuthLoginHelper.ResolveAccountsFromTokenAsync(http, AuthProvider.FacebookBusinessGraph, "EAAB_test_tok_12345", "v27.0", CancellationToken.None);
+    AssertEq(fb.Count, 1, "FB Business resolves linked IG account & skips Pages without IG");
+    AssertEq(fb[0].IgUserId, "1784140111", "FB IG id parsed");
+});
+
+await RunAsync("OAuthLoginHelper.ResolveAccountsFromTokenAsync pagination, dedup & non-FB rejection", async () =>
+{
+    var requestedUris = new List<string>();
+    var handler = new FakeHttpHandler(req =>
+    {
+        var u = req.RequestUri!.ToString();
+        requestedUris.Add(u);
+        if (u.Contains("page=2"))
+        {
+            // Include 1 duplicate from page 1 + 25 new linked IG accounts + 1 Page without IG + malicious next URL
+            var items = new List<object>
+            {
+                new { name = "Dup Page", instagram_business_account = new { id = "178414000000005", username = "acct_5", name = "Acct 5", followers_count = 500 } },
+                new { name = "No IG Page" }
+            };
+            for (var i = 101; i <= 125; i++)
+                items.Add(new { name = $"Page {i}", instagram_business_account = new { id = $"178414{i:000000000}", username = $"acct_{i}", name = $"Acct {i}", followers_count = i * 10 } });
+            var json = JsonSerializer.Serialize(new { data = items, paging = new { next = "https://evil.example.com/steal?access_token=EAAB_paged_tok" } });
+            return FakeHttpHandler.Json(json);
+        }
+        if (u.Contains("graph.facebook.com") && u.Contains("/me/accounts"))
+        {
+            var items = new List<object>();
+            for (var i = 1; i <= 100; i++)
+                items.Add(new { name = $"Page {i}", instagram_business_account = new { id = $"178414{i:000000000}", username = $"acct_{i}", name = $"Acct {i}", followers_count = i * 10 } });
+            var json = JsonSerializer.Serialize(new { data = items, paging = new { next = "https://graph.facebook.com/v27.0/me/accounts?page=2&access_token=EAAB_paged_tok" } });
+            return FakeHttpHandler.Json(json);
+        }
+        return FakeHttpHandler.Json("""{"error":{"message":"unexpected"}}""", HttpStatusCode.BadRequest);
+    });
+    using var http = new HttpClient(handler);
+
+    var resolved = await OAuthLoginHelper.ResolveAccountsFromTokenAsync(http, AuthProvider.FacebookBusinessGraph, "EAAB_paged_tok", "v27.0", CancellationToken.None);
+    AssertEq(resolved.Count, 125, "2 pages should return 125 unique linked FB Business accounts (deduped)");
+    AssertEq(requestedUris.Count, 2, "Must follow facebook.com paging.next and stop before non-facebook.com next URL");
+    Assert(!requestedUris.Any(u => u.Contains("evil.example.com")), "Must never request non-facebook.com paging.next URL");
+});
+
+await RunAsync("OAuthLoginHelper.ExtractCodeFromInput callback URL & raw code", () =>
+{
+    AssertEq(
+        OAuthLoginHelper.ExtractCodeFromInput("https://localhost/instafleet-callback?code=abc123&state=xyz#_"),
+        "abc123",
+        "Should extract code and strip #_ from full callback URL");
+    AssertEq(OAuthLoginHelper.ExtractCodeFromInput("raw_code_789#_"), "raw_code_789", "Should strip #_ from raw code");
+    AssertEq(OAuthLoginHelper.ExtractCodeFromInput("  rawcode999  "), "rawcode999", "Should trim raw code");
+    AssertEq(OAuthLoginHelper.ExtractCodeFromInput(""), "", "Empty input returns empty string");
+    return Task.CompletedTask;
+});
+
+await RunAsync("PostVariationEngine 500 accounts: Smart Preset, determinism, palettes, FFmpeg bounds & edge cases", () =>
+{
+    var cfg = new PostVariationConfig { VariantSeed = 4242 };
+    PostVariationEngine.ApplySmartPreset(cfg);
+    cfg.HashtagPools = string.Join('\n',
+    [
+        "#reels #viral #creator #trending #daily",
+        "#shorts #edits #content #growth #video",
+        "#brand #launch #drop #community #fresh",
+        "#tips #howto #guide #save #learn"
+    ]);
+
+    Assert(cfg.Enabled && cfg.AutoRotateOverlayThemes && cfg.RotateOverlayLayout && cfg.RotateLogoCorner && cfg.AutoShuffleHashtags && cfg.ShuffleAccountOrder && cfg.EnableVideoVisualVariants,
+        "Smart Preset must enable all variation toggles");
+    Assert(PostVariationEngine.SplitLineOrPipe(cfg.HeadingVariants).Count >= 4, "Smart Preset must populate headings");
+    Assert(PostVariationEngine.SplitLineOrPipe(cfg.CtaVariants).Count >= 4, "Smart Preset must populate CTAs");
+    Assert(PostVariationEngine.SplitCaptionVariants(cfg.CaptionVariants).Count >= 3, "Smart Preset must populate caption variants");
+    Assert(cfg.StaggerMaxSeconds >= 30, "Smart Preset must set StaggerMaxSeconds >= 30");
+
+    var (accs, _, _, _) = DemoDataFactory.Generate(500, 1, includeSampleCampaign: false);
+    var fixedNow = new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+    var distinctOutputs = new HashSet<string>(StringComparer.Ordinal);
+    var palettesUsed = new HashSet<string>(StringComparer.Ordinal);
+    var seedDiffCount = 0;
+    var zoomSeen = false;
+
+    var altSeedCfg = cfg.Clone();
+    altSeedCfg.VariantSeed = 9999;
+
+    var eqRegex = new Regex(@"eq=brightness=(-?\d+\.\d+):contrast=(\d+\.\d+):saturation=(\d+\.\d+)");
+    var scaleCropRegex = new Regex(@"^scale=ceil\(iw\*(\d+\.\d+)/2\)\*2:ceil\(ih\*(\d+\.\d+)/2\)\*2,crop=trunc\(iw/(\d+\.\d+)/2\)\*2:trunc\(ih/(\d+\.\d+)/2\)\*2,");
+
+    for (var i = 0; i < accs.Count; i++)
+    {
+        var acc = accs[i];
+        var c1 = PostVariationEngine.RenderVariedCaption("base", "#base", cfg, acc, i, fixedNow);
+        var c2 = PostVariationEngine.RenderVariedCaption("base", "#base", cfg, acc, i, fixedNow);
+        AssertEq(c1, c2, $"Caption must be deterministic for {acc.Username}");
+        distinctOutputs.Add(c1);
+
+        var cAlt = PostVariationEngine.RenderVariedCaption("base", "#base", altSeedCfg, acc, i, fixedNow);
+        if (c1 != cAlt) seedDiffCount++;
+
+        var p1 = PostVariationEngine.PickPalette(acc.Id, i, cfg.VariantSeed);
+        var p2 = PostVariationEngine.PickPalette(acc.Id, i, cfg.VariantSeed);
+        AssertEq(p1.Name, p2.Name, "Palette pick must be deterministic");
+        palettesUsed.Add(p1.Name);
+
+        var vf = PostVariationEngine.BuildVideoFilterExtra(cfg, acc.Id, i);
+        var eqMatch = eqRegex.Match(vf);
+        Assert(eqMatch.Success, $"eq filter missing or malformed: {vf}");
+        var brightness = double.Parse(eqMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+        var contrast = double.Parse(eqMatch.Groups[2].Value, CultureInfo.InvariantCulture);
+        var saturation = double.Parse(eqMatch.Groups[3].Value, CultureInfo.InvariantCulture);
+        Assert(brightness is >= -0.025 and <= 0.025, $"Brightness out of safe range: {brightness}");
+        Assert(contrast is >= 0.97 and <= 1.04, $"Contrast out of safe range: {contrast}");
+        Assert(saturation is >= 0.94 and <= 1.08, $"Saturation out of safe range: {saturation}");
+
+        if (vf.StartsWith("scale=", StringComparison.Ordinal))
+        {
+            var scMatch = scaleCropRegex.Match(vf);
+            Assert(scMatch.Success, $"scale/crop filter malformed: {vf}");
+            var z1 = double.Parse(scMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+            var z2 = double.Parse(scMatch.Groups[2].Value, CultureInfo.InvariantCulture);
+            var z3 = double.Parse(scMatch.Groups[3].Value, CultureInfo.InvariantCulture);
+            var z4 = double.Parse(scMatch.Groups[4].Value, CultureInfo.InvariantCulture);
+            Assert(z1 > 1.0 && z1 <= 1.03 && z1 == z2 && z2 == z3 && z3 == z4, $"Zoom factor mismatch or out of bounds: {vf}");
+            zoomSeen = true;
+        }
+    }
+
+    Assert(distinctOutputs.Count > 100, $"Expected >100 distinct caption+tag outputs across 500 accounts, got {distinctOutputs.Count}");
+    AssertEq(palettesUsed.Count, PostVariationEngine.Palettes.Count, "All 8 palettes must be used across 500 accounts");
+    Assert(seedDiffCount > 0, "Changing VariantSeed must change assignments");
+    Assert(zoomSeen, "Zoom scale/crop variant should appear across 500 accounts");
+
+    // Edge cases: empty inputs, single-item pools, non-ASCII/emoji, standalone/spaced --- delimiters, FloatOverVideo filter ordering
+    AssertEq(PostVariationEngine.SplitCaptionVariants("").Count, 0, "Empty caption variants -> empty list");
+    AssertEq(PostVariationEngine.SplitCaptionVariants("---").Count, 0, "Only --- -> empty list");
+    AssertEq(PostVariationEngine.SplitCaptionVariants("---\nHello 🚀\n  ---  \nWorld 日本語\n---").Count, 2, "Leading/trailing/spaced --- handled cleanly");
+    AssertEq(PostVariationEngine.SplitLines("only_one").Count, 1, "Single-item pool");
+    var emojiAcc = new InstagramAccount { Id = "emoji-1", Username = "café_studio", DisplayName = "Café 🔥" };
+    var emojiCap = PostVariationEngine.RenderVariedCaption("Bonjour {name} ✨", "#café", new PostVariationConfig { Enabled = true, CaptionVariants = "Salut {name} 🎬", HashtagPools = "#単一" }, emojiAcc, 0, fixedNow);
+    Assert(emojiCap.Contains("Café 🔥") && emojiCap.Contains("🎬") && emojiCap.Contains("#単一"), $"Non-ASCII/emoji preserved: {emojiCap}");
+
+    var floatOv = new ResolvedOverlay
+    {
+        Enabled = true,
+        LayoutMode = OverlayLayoutMode.FloatOverVideo,
+        CanvasWidth = 1080,
+        CanvasHeight = 1920,
+        FrameBackgroundHex = "#0D1117",
+        VideoFilterExtra = "scale=ceil(iw*1.02/2)*2:ceil(ih*1.02/2)*2,crop=trunc(iw/1.02/2)*2:trunc(ih/1.02/2)*2,eq=brightness=0.010:contrast=1.01:saturation=1.02"
+    };
+    var floatFc = VideoOverlayCompositor.BuildFfmpegArguments("in.mp4", "ov.png", "out.mp4", floatOv);
+    var fcStr = floatFc[floatFc.IndexOf("-filter_complex") + 1];
+    Assert(fcStr.IndexOf("eq=brightness=", StringComparison.Ordinal) < fcStr.IndexOf(",pad=1080:1920", StringComparison.Ordinal),
+        "FloatOverVideo must apply VideoFilterExtra BEFORE pad so canvas stays exact 1080x1920 and pad color stays untouched");
+    return Task.CompletedTask;
+});
+
+await RunAsync("PostVariationEngine.PickStaggerDelaySeconds bounds check", () =>
+{
+    for (var i = 0; i < 200; i++)
+    {
+        var v = PostVariationEngine.PickStaggerDelaySeconds(15, 40);
+        Assert(v is >= 15 and <= 40, $"Expected 15..40, got {v}");
+    }
+    AssertEq(PostVariationEngine.PickStaggerDelaySeconds(25, 10), 25, "max < min must return min");
+    AssertEq(PostVariationEngine.PickStaggerDelaySeconds(12, 12), 12, "max == min must return min");
+    AssertEq(PostVariationEngine.PickStaggerDelaySeconds(5000, 4000), 3600, "Values clamp to 3600");
+    var clamped = PostVariationEngine.PickStaggerDelaySeconds(-5, 3);
+    Assert(clamped is >= 0 and <= 3, $"Negative min clamps to 0, got {clamped}");
+    return Task.CompletedTask;
+});
+
+await RunAsync("PublishEngine 500-account campaign build & dry-run execution", async () =>
+{
+    var (accs, _, _, _) = DemoDataFactory.Generate(500, 1, includeSampleCampaign: false);
+    // Add duplicate references to verify hard deduplication inside BuildCampaign.
+    var inputWithDupes = accs.Concat([accs[0], accs[250]]).ToList();
+    var varCfg = new PostVariationConfig { VariantSeed = 2026 };
+    PostVariationEngine.ApplySmartPreset(varCfg);
+    varCfg.StaggerMaxSeconds = 0; // Keep unit test fast (0s stagger).
+
+    var demoGw = new DemoInstagramGateway(TimeSpan.Zero);
+    var engine = new PublishEngine(
+        demoGw,
+        new WindowsDpapiSecretProtector(),
+        () => new AppSettings { PollIntervalSeconds = 1, PollTimeoutSeconds = 30 },
+        id => accs.FirstOrDefault(a => a.Id == id),
+        () => Task.CompletedTask);
+
+    var camp = engine.BuildCampaign(
+        "Scale Test 500",
+        MediaKind.Reels,
+        MediaSourceType.PublicUrl,
+        "",
+        "https://cdn.example.com/reel.mp4",
+        "hash500",
+        5_000_000,
+        "{choice:New|Fresh} reel on {handle}",
+        "#reels",
+        "",
+        0,
+        true,
+        staggerSeconds: 0,
+        maxConcurrency: 25,
+        maxRetries: 1,
+        respectDailyQuota: true,
+        dryRun: true,
+        targetAccounts: inputWithDupes,
+        variationConfig: varCfg);
+
+    AssertEq(camp.TotalCount, 500, "500 unique jobs expected (duplicates stripped)");
+    AssertEq(camp.Jobs.Select(j => j.AccountId).Distinct(StringComparer.Ordinal).Count(), 500, "Zero duplicate accounts in campaign");
+    Assert(camp.Jobs.All(j => !string.IsNullOrWhiteSpace(j.VariantSummary)), "VariantSummary must be populated on every job");
+    Assert(!camp.Jobs.Select(j => j.AccountId).SequenceEqual(accs.Select(a => a.Id)), "Shuffled account order must be enabled");
+    Assert(camp.MaxConcurrency <= 10 && camp.MaxConcurrency == 10, $"Concurrency must be capped at <=10 (got {camp.MaxConcurrency})");
+
+    await engine.StartOrResumeAsync(camp);
+    AssertEq(camp.TerminalCount, 500, "All 500 jobs must reach a terminal state");
+    AssertEq(camp.PublishedCount, 500, "All 500 dry-run jobs must reach Published state");
+});
+
+await RunAsync("AccountService.SyncAccountAsync concurrent listSyncRoot safety", async () =>
+{
+    var (accs, _, _, _) = DemoDataFactory.Generate(20, 1, includeSampleCampaign: false);
+    var svc = new AccountService(new DemoInstagramGateway(TimeSpan.FromMilliseconds(2)), new WindowsDpapiSecretProtector(), () => new AppSettings());
+    var allPosts = new List<MediaPostRecord>();
+    var allComments = new List<CommentRecord>();
+    var syncRoot = new object();
+
+    var tasks = accs.Select(a => svc.SyncAccountAsync(a, allPosts, allComments, CancellationToken.None, syncRoot)).ToList();
+    var results = await Task.WhenAll(tasks);
+
+    Assert(results.All(r => r.Ok), "All concurrent SyncAccountAsync calls must succeed");
+    AssertEq(allPosts.Count, 20, "All 20 merged posts must be present without race loss");
 });
 
 Console.WriteLine();

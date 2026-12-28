@@ -125,6 +125,7 @@ public sealed class ResolvedOverlay
     public int BottomSafeAreaPx { get; init; } = 210;
     public int CanvasWidth { get; init; } = 1080;
     public int CanvasHeight { get; init; } = 1920;
+    public string VideoFilterExtra { get; init; } = string.Empty;
 
     public string Fingerprint { get; init; } = string.Empty;
 
@@ -177,7 +178,8 @@ public sealed class ResolvedOverlay
             ov.TopSafeAreaPx,
             ov.BottomSafeAreaPx,
             ov.CanvasWidth,
-            ov.CanvasHeight
+            ov.CanvasHeight,
+            ov.VideoFilterExtra
         });
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant()[..20];
     }

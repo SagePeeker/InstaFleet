@@ -22,6 +22,13 @@ public partial class App : Application
         window.Show();
 
         await _vm.InitializeAsync();
+
+        var skipWizard = Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--no-wizard", StringComparison.OrdinalIgnoreCase));
+        if (!skipWizard && _vm.ShouldShowSetupWizardOnStartup)
+        {
+            var wizard = new SetupWizardDialog(_vm) { Owner = window };
+            wizard.ShowDialog();
+        }
     }
 
     protected override async void OnExit(ExitEventArgs e)

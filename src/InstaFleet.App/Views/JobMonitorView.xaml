@@ -152,11 +152,12 @@
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="Prog." Binding="{Binding ProgressPercent, StringFormat={}{0}%}" Width="0.52*" />
                             <DataGridCheckBoxColumn Header="Ovl" Binding="{Binding OverlayApplied, Mode=OneWay}" Width="0.42*" />
-                            <DataGridTextColumn Header="Tries" Binding="{Binding Attempts}" Width="0.46*" />
-                            <DataGridTextColumn Header="Container ID" Binding="{Binding ContainerId}" Width="1.0*" />
-                            <DataGridTextColumn Header="Error Code" Binding="{Binding ErrorCodeDisplay}" Width="0.72*" />
-                            <DataGridTextColumn Header="Duration" Binding="{Binding DurationDisplay}" Width="0.62*" />
-                            <DataGridTextColumn Header="Details / Error" Binding="{Binding ErrorMessage}" Width="1.5*" />
+                            <DataGridTextColumn Header="Variant" Binding="{Binding VariantSummary}" Width="1.05*" />
+                            <DataGridTextColumn Header="Tries" Binding="{Binding Attempts}" Width="0.42*" />
+                            <DataGridTextColumn Header="Container ID" Binding="{Binding ContainerId}" Width="0.9*" />
+                            <DataGridTextColumn Header="Error Code" Binding="{Binding ErrorCodeDisplay}" Width="0.68*" />
+                            <DataGridTextColumn Header="Duration" Binding="{Binding DurationDisplay}" Width="0.58*" />
+                            <DataGridTextColumn Header="Details / Error" Binding="{Binding ErrorMessage}" Width="1.35*" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </Border>
@@ -186,6 +187,7 @@
                             <TextBlock FontSize="11.5" Margin="0,0,0,3">
                                 <Run Text="Account: @" Foreground="{StaticResource TextMuted}" /><Run Text="{Binding SelectedJob.AccountUsername, Mode=OneWay}" FontWeight="SemiBold" />
                                 <Run Text="   •   Mode: " Foreground="{StaticResource TextMuted}" /><Run Text="{Binding SelectedJob.AccountMode, Mode=OneWay}" />
+                                <Run Text="   •   Variant: " Foreground="{StaticResource TextMuted}" /><Run Text="{Binding SelectedJob.VariantSummary, Mode=OneWay}" Foreground="{StaticResource TealBrush}" />
                             </TextBlock>
                             <TextBlock FontSize="11" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,4">
                                 <Run Text="Idempotency Key: " /><Run Text="{Binding SelectedJob.IdempotencyKey, Mode=OneWay}" FontFamily="Consolas" />

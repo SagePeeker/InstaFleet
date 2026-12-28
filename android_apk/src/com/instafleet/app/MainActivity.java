@@ -41,11 +41,15 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 public final class MainActivity extends Activity {
 
@@ -90,6 +94,10 @@ public final class MainActivity extends Activity {
     private String postOverlayFollow = "Follow {handle}";
     private String postStagger = "15";
     private boolean postPreFlightOnly;
+    private boolean postVariationsEnabled;
+    private String postCaptionVariants = "";
+    private boolean postShuffleHashtags;
+    private String postStaggerMax = "0";
 
     // Edit tab draft state
     private String editBio = "";
@@ -106,6 +114,9 @@ public final class MainActivity extends Activity {
     private String bulkReplyText = "Thanks for commenting, {author}!";
 
     private String linkProvider = "FB_BUSINESS";
+    private String bulkDefaultGroup = "Brands";
+    private String bulkTokensInput = "";
+    private String bulkImportStatus = "";
 
     private ScrollView contentScroll;
     private LinearLayout contentContainer;
@@ -488,6 +499,39 @@ public final class MainActivity extends Activity {
         }
         contentContainer.addView(ovCard);
 
+        LinearLayout varCard = UiHelpers.card(this);
+        varCard.addView(UiHelpers.section(this, "Variations (Unique Posts)"));
+        CheckBox varChk = new CheckBox(this);
+        varChk.setText("Enable unique variations per account");
+        varChk.setTextColor(UiHelpers.TEXT_PRIMARY);
+        varChk.setChecked(postVariationsEnabled);
+        varChk.setOnCheckedChangeListener((b, chk) -> postVariationsEnabled = chk);
+        varCard.addView(varChk);
+
+        EditText varCapBox = UiHelpers.input(this, "Caption variants (separate with --- on its own line)", postCaptionVariants, false);
+        varCapBox.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        varCapBox.setSingleLine(false);
+        varCapBox.setMinLines(3);
+        varCapBox.setMaxLines(7);
+        varCapBox.setGravity(Gravity.TOP | Gravity.START);
+        varCapBox.setVerticalScrollBarEnabled(true);
+        watch(varCapBox, s -> postCaptionVariants = s);
+        varCard.addView(varCapBox);
+
+        CheckBox shufTagsChk = new CheckBox(this);
+        shufTagsChk.setText("Shuffle hashtag order per account");
+        shufTagsChk.setTextColor(UiHelpers.TEXT_PRIMARY);
+        shufTagsChk.setChecked(postShuffleHashtags);
+        shufTagsChk.setOnCheckedChangeListener((b, chk) -> postShuffleHashtags = chk);
+        varCard.addView(shufTagsChk);
+
+        EditText stagMaxBox = UiHelpers.input(this, "Stagger Max (s, 0 = fixed)", postStaggerMax, false);
+        stagMaxBox.setInputType(InputType.TYPE_CLASS_NUMBER);
+        watch(stagMaxBox, s -> postStaggerMax = s);
+        varCard.addView(stagMaxBox);
+        varCard.addView(UiHelpers.muted(this, "Deterministic per account ID + index. Supports {handle}, {name}, {choice:a|b}.", 10.5f));
+        contentContainer.addView(varCard);
+
         LinearLayout qCard = UiHelpers.card(this);
         LinearLayout opts = UiHelpers.row(this);
         CheckBox pfChk = new CheckBox(this);
@@ -732,35 +776,111 @@ public final class MainActivity extends Activity {
         syncCard.addView(UiHelpers.muted(this, lastSyncStatus, 10.5f));
         contentContainer.addView(syncCard);
 
-        // Link Official Account
+        // Link Official Account (Simple Browser Sign-In + Auto-Fetch ID from Token!)
         LinearLayout linkCard = UiHelpers.card(this);
-        linkCard.addView(UiHelpers.section(this, "Link Official Account"));
+        linkCard.addView(UiHelpers.section(this, "Connect Instagram Account"));
+        TextView secNote = UiHelpers.muted(this, "Never enter your Instagram password or 2FA inside third-party apps. Tap Sign in with Instagram to log in on Instagram's official page, OR paste a token to auto-fill your ID.", 10.5f);
+        secNote.setTextColor(UiHelpers.TEAL);
+        linkCard.addView(secNote);
+        linkCard.addView(UiHelpers.spacer(this, 6));
         linkCard.addView(chipRow(new String[]{"FB_BUSINESS", "IG_LOGIN"}, linkProvider, v -> { linkProvider = v; renderActiveTab(); }));
         linkCard.addView(UiHelpers.spacer(this, 6));
 
-        EditText idBox = UiHelpers.input(this, "Numeric IG User ID", "", false);
+        EditText grpBox = UiHelpers.input(this, "Group (optional)", "Brands", false);
+        EditText tokBox = UiHelpers.input(this, "Access Token (auto-fetches ID & username!)", "", true);
+        EditText idBox = UiHelpers.input(this, "Numeric IG User ID (leave blank to auto-fill)", "", false);
         idBox.setInputType(InputType.TYPE_CLASS_NUMBER);
-        EditText userBox = UiHelpers.input(this, "Username (without @)", "", false);
-        EditText grpBox = UiHelpers.input(this, "Group", "Brands", false);
-        EditText tokBox = UiHelpers.input(this, "Long-Lived OAuth Access Token", "", true);
-        linkCard.addView(idBox);
-        linkCard.addView(userBox);
+        EditText userBox = UiHelpers.input(this, "Username (leave blank to auto-fill)", "", false);
+
+        Button browserSignInBtn = UiHelpers.primaryButton(this, "Sign in with Instagram (Browser + 2FA)");
+        browserSignInBtn.setOnClickListener(v -> {
+            String appId = "IG_LOGIN".equals(linkProvider) ? settings.instagramAppId : settings.metaAppId;
+            if (appId == null || appId.trim().isEmpty()) {
+                toast("Add your App ID under Meta App Config below first, or paste a token & tap Auto-Fetch ID.");
+                return;
+            }
+            try {
+                String url = MetaGraphApi.buildOAuthUrl(linkProvider, appId, settings.oauthRedirectUri, settings.graphApiVersion);
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                toast("Sign in on Instagram, then copy the redirected URL (with ?code=...) below.");
+            } catch (Exception ex) {
+                toast("OAuth error: " + ex.getMessage());
+            }
+        });
+        linkCard.addView(browserSignInBtn, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        linkCard.addView(UiHelpers.spacer(this, 6));
+
+        EditText codeUrlBox = UiHelpers.input(this, "Paste redirected URL / code (from browser sign-in)", "", false);
+        Button finishOAuthBtn = UiHelpers.secondaryButton(this, "Complete Browser Sign-In");
+        finishOAuthBtn.setOnClickListener(v -> completeAndroidOAuth(codeUrlBox.getText().toString().trim(), grpBox.getText().toString().trim()));
+        linkCard.addView(codeUrlBox);
+        linkCard.addView(finishOAuthBtn);
+        linkCard.addView(UiHelpers.spacer(this, 10));
+
+        linkCard.addView(UiHelpers.muted(this, "OR paste a token directly (ID fills automatically):", 11));
         linkCard.addView(grpBox);
         linkCard.addView(tokBox);
+        Button autoFetchBtn = UiHelpers.secondaryButton(this, "Auto-Fetch ID from Token");
+        autoFetchBtn.setOnClickListener(v -> autoFetchAndroidId(tokBox.getText().toString().trim(), idBox, userBox));
+        linkCard.addView(autoFetchBtn);
+        linkCard.addView(UiHelpers.spacer(this, 6));
+        linkCard.addView(idBox);
+        linkCard.addView(userBox);
 
         Button addBtn = UiHelpers.primaryButton(this, "Connect & Encrypt Account");
-        addBtn.setOnClickListener(v -> addLiveAccount(
+        addBtn.setOnClickListener(v -> addLiveAccountAuto(
                 idBox.getText().toString().trim(),
                 userBox.getText().toString().trim(),
                 grpBox.getText().toString().trim(),
                 tokBox.getText().toString().trim()));
         linkCard.addView(addBtn, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        linkCard.addView(UiHelpers.spacer(this, 12));
+
+        View bulkDiv = new View(this);
+        bulkDiv.setBackgroundColor(UiHelpers.BORDER);
+        linkCard.addView(bulkDiv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiHelpers.dp(this, 1)));
+        linkCard.addView(UiHelpers.spacer(this, 10));
+
+        linkCard.addView(UiHelpers.section(this, "Bulk Paste Tokens (10–500)"));
+        linkCard.addView(UiHelpers.muted(this, "One token per line, optional Group:token. Follows pagination automatically and encrypts every token in Keystore.", 10.5f));
+        linkCard.addView(UiHelpers.spacer(this, 6));
+
+        EditText bulkDefGroupBox = UiHelpers.input(this, "Default Group", bulkDefaultGroup, false);
+        watch(bulkDefGroupBox, s -> bulkDefaultGroup = s);
+        linkCard.addView(bulkDefGroupBox);
+
+        EditText bulkTokBox = UiHelpers.input(this, "Paste tokens (one per line, or Group:token)", bulkTokensInput, false);
+        bulkTokBox.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        bulkTokBox.setSingleLine(false);
+        bulkTokBox.setMinLines(4);
+        bulkTokBox.setMaxLines(8);
+        bulkTokBox.setGravity(Gravity.TOP | Gravity.START);
+        bulkTokBox.setVerticalScrollBarEnabled(true);
+        watch(bulkTokBox, s -> bulkTokensInput = s);
+        linkCard.addView(bulkTokBox);
+
+        Button bulkFetchBtn = UiHelpers.primaryButton(this, isWorking ? "Importing..." : "Fetch & Connect All");
+        bulkFetchBtn.setEnabled(!isWorking);
+        bulkFetchBtn.setOnClickListener(v -> runBulkTokenImport(
+                bulkTokBox.getText().toString(),
+                bulkDefGroupBox.getText().toString().trim(),
+                bulkTokBox));
+        linkCard.addView(bulkFetchBtn, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (!bulkImportStatus.isEmpty()) {
+            linkCard.addView(UiHelpers.spacer(this, 4));
+            linkCard.addView(UiHelpers.muted(this, bulkImportStatus, 10.5f));
+        }
         contentContainer.addView(linkCard);
 
-        // Meta Graph API Settings
+        // One-time Meta App OAuth Config
         LinearLayout cfg = UiHelpers.card(this);
-        cfg.addView(UiHelpers.section(this, "Meta Graph API Settings"));
+        cfg.addView(UiHelpers.section(this, "Meta Graph API & One-Time App Setup"));
         EditText verBox = UiHelpers.input(this, "Graph API Version (e.g. v27.0)", settings.graphApiVersion, false);
+        EditText igAppIdBox = UiHelpers.input(this, "Instagram App ID (for Browser Login)", settings.instagramAppId, false);
+        EditText igSecretBox = UiHelpers.input(this, "Instagram App Secret (encrypted, optional)", "", true);
+        EditText fbAppIdBox = UiHelpers.input(this, "Facebook App ID (for FB Business Login)", settings.metaAppId, false);
+        EditText fbSecretBox = UiHelpers.input(this, "Facebook App Secret (encrypted, optional)", "", true);
+        EditText redirBox = UiHelpers.input(this, "OAuth Redirect URI", settings.oauthRedirectUri, false);
         EditText stBox = UiHelpers.input(this, "Default Stagger (seconds)", String.valueOf(settings.defaultStaggerSeconds), false);
         stBox.setInputType(InputType.TYPE_CLASS_NUMBER);
         CheckBox qChk = new CheckBox(this);
@@ -772,6 +892,11 @@ public final class MainActivity extends Activity {
         dChk.setTextColor(UiHelpers.TEXT_PRIMARY);
         dChk.setChecked(settings.dryRunByDefault);
         cfg.addView(verBox);
+        cfg.addView(igAppIdBox);
+        cfg.addView(igSecretBox);
+        cfg.addView(fbAppIdBox);
+        cfg.addView(fbSecretBox);
+        cfg.addView(redirBox);
         cfg.addView(stBox);
         cfg.addView(qChk);
         cfg.addView(dChk);
@@ -779,13 +904,20 @@ public final class MainActivity extends Activity {
         Button saveCfg = UiHelpers.secondaryButton(this, "Save Settings");
         saveCfg.setOnClickListener(v -> {
             settings.graphApiVersion = verBox.getText().toString().trim().isEmpty() ? "v27.0" : verBox.getText().toString().trim();
+            settings.instagramAppId = igAppIdBox.getText().toString().trim();
+            settings.metaAppId = fbAppIdBox.getText().toString().trim();
+            settings.oauthRedirectUri = redirBox.getText().toString().trim().isEmpty() ? "https://localhost/instafleet-callback" : redirBox.getText().toString().trim();
+            try {
+                if (!igSecretBox.getText().toString().trim().isEmpty()) vault.saveToken("__ig_app_secret", igSecretBox.getText().toString().trim());
+                if (!fbSecretBox.getText().toString().trim().isEmpty()) vault.saveToken("__fb_app_secret", fbSecretBox.getText().toString().trim());
+            } catch (Exception ignored) {}
             try { settings.defaultStaggerSeconds = Math.max(0, Integer.parseInt(stBox.getText().toString().trim())); } catch (Exception ignored) {}
             settings.respectDailyQuota = qChk.isChecked();
             settings.dryRunByDefault = dChk.isChecked();
             postStagger = String.valueOf(settings.defaultStaggerSeconds);
             postPreFlightOnly = settings.dryRunByDefault;
             saveState();
-            toast("Settings saved.");
+            toast("Settings saved securely.");
         });
         cfg.addView(saveCfg);
         contentContainer.addView(cfg);
@@ -892,6 +1024,234 @@ public final class MainActivity extends Activity {
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
         startActivityForResult(i, REQ_IMPORT_SYNC);
+    }
+
+    private void autoFetchAndroidId(String token, EditText idBox, EditText userBox) {
+        if (token.length() < 10) { toast("Paste a valid access token first."); return; }
+        executor.execute(() -> {
+            String msg;
+            MetaGraphApi.ResolvedAccount first = null;
+            try {
+                List<MetaGraphApi.ResolvedAccount> found = MetaGraphApi.resolveAccountsFromToken(linkProvider, token, settings.graphApiVersion);
+                first = found.get(0);
+                msg = found.size() == 1
+                        ? "Found @" + first.username + " (ID " + first.igUserId + ")!"
+                        : "Found " + found.size() + " linked accounts — filled @" + first.username + ".";
+            } catch (Exception ex) {
+                msg = "Lookup error: " + ex.getMessage();
+            }
+            final MetaGraphApi.ResolvedAccount f = first;
+            final String out = msg;
+            mainHandler.post(() -> {
+                if (f != null) {
+                    idBox.setText(f.igUserId);
+                    userBox.setText(f.username);
+                }
+                toast(out);
+            });
+        });
+    }
+
+    private static final class BulkTokenEntry {
+        final String group;
+        final String token;
+        BulkTokenEntry(String group, String token) {
+            this.group = group;
+            this.token = token;
+        }
+    }
+
+    private static final class BulkTokenResult {
+        final String group;
+        final List<MetaGraphApi.ResolvedAccount> accounts;
+        final boolean ok;
+        BulkTokenResult(String group, List<MetaGraphApi.ResolvedAccount> accounts, boolean ok) {
+            this.group = group;
+            this.accounts = accounts;
+            this.ok = ok;
+        }
+    }
+
+    private void runBulkTokenImport(String rawLines, String defaultGroup, EditText bulkTokBox) {
+        final String fallbackGroup = (defaultGroup == null || defaultGroup.trim().isEmpty()) ? "Brands" : defaultGroup.trim();
+        final List<BulkTokenEntry> entries = new ArrayList<>();
+        String[] split = (rawLines == null ? "" : rawLines).split("\\r?\\n");
+        for (String raw : split) {
+            String line = raw == null ? "" : raw.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            String lineGroup = fallbackGroup;
+            String tok = line;
+            int colon = line.indexOf(':');
+            if (colon > 0 && colon < line.length() - 1) {
+                String prefix = line.substring(0, colon).trim();
+                String rest = line.substring(colon + 1).trim();
+                if (!prefix.isEmpty() && !rest.isEmpty()
+                        && !prefix.equalsIgnoreCase("http") && !prefix.equalsIgnoreCase("https")) {
+                    lineGroup = prefix;
+                    tok = rest;
+                }
+            }
+            entries.add(new BulkTokenEntry(lineGroup, tok));
+        }
+        if (entries.isEmpty()) {
+            toast("Paste at least one token (one per line).");
+            return;
+        }
+
+        final String provider = linkProvider;
+        final String apiVer = settings.graphApiVersion;
+        // Clear sensitive tokens from the box immediately once queued for import.
+        bulkTokensInput = "";
+        bulkTokBox.setText("");
+        bulkImportStatus = "Importing " + entries.size() + " token line(s)...";
+        isWorking = true;
+        renderActiveTab();
+
+        executor.execute(() -> {
+            int upserted = 0;
+            int failed = 0;
+            Set<String> seenIgIds = new HashSet<>();
+            List<BulkTokenEntry> valid = new ArrayList<>();
+            for (BulkTokenEntry e : entries) {
+                if (e.token.length() < 10) {
+                    failed++;
+                } else {
+                    valid.add(e);
+                }
+            }
+
+            if (!valid.isEmpty()) {
+                ExecutorService pool = Executors.newFixedThreadPool(Math.min(4, valid.size()));
+                try {
+                    List<Future<BulkTokenResult>> futures = new ArrayList<>();
+                    for (BulkTokenEntry e : valid) {
+                        futures.add(pool.submit(() -> {
+                            try {
+                                List<MetaGraphApi.ResolvedAccount> found =
+                                        MetaGraphApi.resolveAccountsFromToken(provider, e.token, apiVer);
+                                return new BulkTokenResult(e.group, found, found != null && !found.isEmpty());
+                            } catch (Exception ignored) {
+                                return new BulkTokenResult(e.group, null, false);
+                            }
+                        }));
+                    }
+                    for (Future<BulkTokenResult> f : futures) {
+                        try {
+                            BulkTokenResult res = f.get();
+                            if (!res.ok || res.accounts == null || res.accounts.isEmpty()) {
+                                failed++;
+                                continue;
+                            }
+                            for (MetaGraphApi.ResolvedAccount r : res.accounts) {
+                                if (r == null || r.igUserId == null || r.igUserId.isEmpty()) continue;
+                                String key = r.igUserId.toLowerCase(Locale.US);
+                                if (!seenIgIds.add(key)) continue;
+                                upsertResolvedAccount(r, res.group, provider);
+                                upserted++;
+                            }
+                        } catch (Exception ignored) {
+                            failed++;
+                        }
+                    }
+                } finally {
+                    pool.shutdownNow();
+                }
+            }
+
+            saveState();
+            final String summary = "Bulk import: connected/updated " + upserted + ", failed " + failed;
+            mainHandler.post(() -> {
+                bulkTokensInput = "";
+                bulkImportStatus = summary;
+                isWorking = false;
+                renderActiveTab();
+                Toast.makeText(this, summary, Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    private void completeAndroidOAuth(String codeOrUrl, String group) {
+        if (codeOrUrl.isEmpty()) { toast("Paste the redirected URL containing ?code=..."); return; }
+        final String provider = linkProvider;
+        final String apiVer = settings.graphApiVersion;
+        final String appId = "IG_LOGIN".equals(provider) ? settings.instagramAppId : settings.metaAppId;
+        final String secretKey = "IG_LOGIN".equals(provider) ? "__ig_app_secret" : "__fb_app_secret";
+        executor.execute(() -> {
+            String msg;
+            try {
+                String secret = vault.getToken(secretKey);
+                if (appId.isEmpty() || secret.isEmpty()) throw new IllegalStateException("Save App ID and App Secret under Settings first.");
+                List<MetaGraphApi.ResolvedAccount> found = MetaGraphApi.exchangeOAuthCode(
+                        provider, appId, secret, settings.oauthRedirectUri, codeOrUrl, apiVer);
+                for (MetaGraphApi.ResolvedAccount r : found) {
+                    upsertResolvedAccount(r, group, provider);
+                }
+                saveState();
+                msg = "Connected " + found.size() + " account(s) via official login!";
+            } catch (Exception ex) {
+                msg = "OAuth error: " + ex.getMessage();
+            }
+            final String out = msg;
+            mainHandler.post(() -> { renderActiveTab(); toast(out); });
+        });
+    }
+
+    private void addLiveAccountAuto(String igId, String username, String group, String token) {
+        if (token.length() < 10) { toast("Paste a valid OAuth token first."); return; }
+        if (!igId.isEmpty() && igId.matches("\\d+") && !username.isEmpty()) {
+            addLiveAccount(igId, username, group, token);
+            return;
+        }
+        final String provider = linkProvider;
+        final String apiVer = settings.graphApiVersion;
+        executor.execute(() -> {
+            String msg;
+            try {
+                List<MetaGraphApi.ResolvedAccount> found = MetaGraphApi.resolveAccountsFromToken(provider, token, apiVer);
+                for (MetaGraphApi.ResolvedAccount r : found) {
+                    upsertResolvedAccount(r, group, provider);
+                }
+                saveState();
+                msg = "Connected " + found.size() + " account(s) automatically (encrypted in Keystore)!";
+            } catch (Exception ex) {
+                msg = "Auto-lookup failed: " + ex.getMessage();
+            }
+            final String out = msg;
+            mainHandler.post(() -> { renderActiveTab(); toast(out); });
+        });
+    }
+
+    private synchronized void upsertResolvedAccount(MetaGraphApi.ResolvedAccount r, String group, String provider) throws Exception {
+        Models.IgAccount existing = null;
+        for (Models.IgAccount a : accounts) {
+            if (r.igUserId.equalsIgnoreCase(a.igUserId)) { existing = a; break; }
+        }
+        if (existing == null) {
+            Models.IgAccount a = new Models.IgAccount();
+            a.igUserId = r.igUserId;
+            a.username = r.username;
+            a.displayName = r.displayName;
+            a.followers = r.followers;
+            a.group = (group == null || group.isEmpty()) ? "Brands" : group;
+            a.authProvider = provider;
+            a.health = "Healthy";
+            a.updatedAtMs = System.currentTimeMillis();
+            deletedIgUserIds.remove(r.igUserId);
+            vault.saveToken(a.id, r.accessToken);
+            accounts.add(0, a);
+        } else {
+            existing.username = r.username;
+            if (r.displayName != null && !r.displayName.isEmpty()) existing.displayName = r.displayName;
+            existing.followers = r.followers;
+            existing.authProvider = provider;
+            if ((existing.group == null || existing.group.isEmpty()) && group != null && !group.isEmpty()) {
+                existing.group = group;
+            }
+            existing.health = "Healthy";
+            existing.lastError = "";
+            existing.updatedAtMs = System.currentTimeMillis();
+            vault.saveToken(existing.id, r.accessToken);
+        }
     }
 
     private void addLiveAccount(String igId, String username, String group, String token) {
@@ -1057,7 +1417,13 @@ public final class MainActivity extends Activity {
 
         int staggerSec = 15;
         try { staggerSec = Math.max(0, Integer.parseInt(postStagger.trim())); } catch (Exception ignored) {}
-        final int delaySec = staggerSec;
+        int staggerMaxSec = 0;
+        try { staggerMaxSec = Math.max(0, Integer.parseInt(postStaggerMax.trim())); } catch (Exception ignored) {}
+        final int delayMinSec = Math.min(staggerSec, 300);
+        final int delayMaxSec = (staggerMaxSec > delayMinSec) ? Math.min(staggerMaxSec, 300) : delayMinSec;
+        final boolean useVariations = postVariationsEnabled;
+        final boolean shuffleTags = postShuffleHashtags;
+        final List<String> captionVariants = parseCaptionVariants(postCaptionVariants);
         final String campId = UUID.randomUUID().toString();
         final String campName = postTitle.isEmpty() ? ("Mobile " + postMediaKind + " " + formatTime(System.currentTimeMillis())) : postTitle;
         final List<Models.PublishJob> batch = new ArrayList<>();
@@ -1073,17 +1439,29 @@ public final class MainActivity extends Activity {
             j.mediaKind = postMediaKind;
             j.overlayPlanned = !"GLOBAL".equals(postOverlayMode) && !"NONE".equals(postOverlayMode);
 
+            long seed = deterministicSeed(a.id, i);
+            String captionTemplate = postCaption;
+            if (useVariations && !captionVariants.isEmpty()) {
+                int vIdx = new Random(seed).nextInt(captionVariants.size());
+                captionTemplate = captionVariants.get(vIdx);
+            }
+
             StringBuilder cap = new StringBuilder();
             String t = postTitle.isEmpty() ? a.titleDraft : postTitle;
             if (!t.isEmpty()) cap.append(t).append("\n\n");
-            String body = Models.renderTokens(postCaption, a, i);
+            String body = Models.renderTokens(captionTemplate, a, i);
             if (!body.isEmpty()) cap.append(body).append("\n\n");
             String poll = postPoll.isEmpty() ? a.pollQuestion : postPoll;
             if (!poll.isEmpty()) cap.append("Poll: ").append(poll).append("\n\n");
             String men = postMentions.isEmpty() ? a.mentionsDraft : postMentions;
             if (!men.isEmpty()) cap.append(men).append("\n");
             String tags = postHashtags.isEmpty() ? a.hashtagsDraft : postHashtags;
-            if (!tags.isEmpty()) cap.append(tags);
+            if (!tags.isEmpty()) {
+                if (useVariations && shuffleTags) {
+                    tags = shuffleHashtags(tags, seed ^ 0x517cc1b727220a95L);
+                }
+                cap.append(tags);
+            }
             String full = cap.toString().trim();
             j.caption = full.length() > 2200 ? full.substring(0, 2200) : full;
             batch.add(j);
@@ -1146,8 +1524,11 @@ public final class MainActivity extends Activity {
                 j.updatedAtMs = System.currentTimeMillis();
                 saveState();
                 mainHandler.post(() -> { if (activeTab == TAB_POST) renderActiveTab(); });
-                if (!postPreFlightOnly && i < batch.size() - 1 && delaySec > 0) {
-                    try { Thread.sleep(Math.min(delaySec, 300) * 1000L); } catch (InterruptedException ignored) { break; }
+                if (!postPreFlightOnly && i < batch.size() - 1) {
+                    int actualDelaySec = pickStaggerDelaySec(delayMinSec, delayMaxSec, j.accountId, i);
+                    if (actualDelaySec > 0) {
+                        try { Thread.sleep(actualDelaySec * 1000L); } catch (InterruptedException ignored) { break; }
+                    }
                 }
             }
             mainHandler.post(() -> { isWorking = false; renderActiveTab(); toast("Publish run finished."); });
@@ -1289,6 +1670,57 @@ public final class MainActivity extends Activity {
 
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    private static List<String> parseCaptionVariants(String raw) {
+        List<String> out = new ArrayList<>();
+        if (raw == null || raw.trim().isEmpty()) return out;
+        String[] parts = raw.split("(?m)^\\s*---\\s*$");
+        for (String p : parts) {
+            String trimmed = p.trim();
+            if (!trimmed.isEmpty()) out.add(trimmed);
+        }
+        return out;
+    }
+
+    private static long deterministicSeed(String accountId, int index) {
+        long h = 0xcbf29ce484222325L;
+        if (accountId != null) {
+            for (int i = 0; i < accountId.length(); i++) {
+                h ^= accountId.charAt(i);
+                h *= 0x100000001b3L;
+            }
+        }
+        h ^= (index + 1L) * 0x9e3779b97f4a7c15L;
+        h *= 0x100000001b3L;
+        return h;
+    }
+
+    private static String shuffleHashtags(String tags, long seed) {
+        if (tags == null || tags.trim().isEmpty()) return "";
+        String[] tokens = tags.trim().split("\\s+");
+        if (tokens.length <= 1) return tags.trim();
+        Random rng = new Random(seed);
+        for (int k = tokens.length - 1; k > 0; k--) {
+            int swap = rng.nextInt(k + 1);
+            String tmp = tokens[k];
+            tokens[k] = tokens[swap];
+            tokens[swap] = tmp;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int k = 0; k < tokens.length; k++) {
+            if (k > 0) sb.append(' ');
+            sb.append(tokens[k]);
+        }
+        return sb.toString();
+    }
+
+    private static int pickStaggerDelaySec(int minSec, int maxSec, String accountId, int index) {
+        int lo = Math.max(0, minSec);
+        int hi = Math.max(lo, maxSec);
+        if (hi == lo) return lo;
+        Random rng = new Random(deterministicSeed(accountId, index) ^ 0x94d049bb133111ebL);
+        return lo + rng.nextInt(hi - lo + 1);
     }
 
     private static String formatTime(long ms) {

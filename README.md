@@ -4,19 +4,23 @@ A lightweight, open-source multi-account **Instagram Business & Creator** manage
 
 ## Downloads
 
-Pre-built binaries are attached under [**Releases (`v2.0.0`)**](../../releases):
-- **`InstaFleet.exe`** — Standalone single-file Windows 10/11 (x64) executable (no `.NET` runtime install required).
+Pre-built binaries are attached under [**Releases**](../../releases):
+- **`InstaFleet-Windows-Setup-v2.2.0.zip`** — 1-click Windows installer (`Setup-InstaFleet.cmd`, self-contained `InstaFleet.exe`, `SETUP_GUIDE.md`, and `android/InstaFleet.apk`, optional FFmpeg install prompt).
+- **`InstaFleet.exe`** — Standalone single-file Windows 10/11 (x64) executable (no `.NET` runtime install required; includes built-in **Easy Setup Wizard**).
 - **`InstaFleet.apk`** — Signed Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35` / Android 15).
+
+> **New user?** See **[SETUP_GUIDE.md](SETUP_GUIDE.md)** for a 5-minute plain-English walkthrough (Meta App creation, connecting 1–500 accounts, Unique Post Variations, FFmpeg video overlays, and Android Wi-Fi sync).
 
 ## Features
 
 ### Windows Desktop (`src/InstaFleet.App` + `src/InstaFleet.Core`)
 - **Fleet Dashboard**: KPI cards (accounts, views, reach, followers, interactions, engagement rate, unreplied comments, 24h quota), 14-day native vector bar chart, publishing status donut chart, top accounts table, and health alerts.
-- **100+ Accounts Management**: Virtualized grid with group/health filters, single-account connect with live **Test Connection**, **bulk CSV import** with line-by-line validation, and **CSV analytics export** (tokens excluded, formula-injection safe).
-- **Bulk Publisher**: Publish Reels, Videos, Images, or Stories across selected or all profiles:
+- **First-Run Easy Setup Wizard**: Opens automatically on first launch (re-open anytime from **★ Setup Wizard** in the sidebar) — walks anyone through Meta App creation, Redirect URIs, DPAPI-encrypted App ID/Secret setup, connecting accounts, and 1-click FFmpeg installation.
+- **100–500 Accounts Management**: Virtualized grid with group/health filters, 1-click **Browser Sign-In** (with HTTPS paste fallback), **Paste Token Auto-ID** (auto-paginates past 100 linked Facebook Business Pages), **Bulk Paste (10–500 tokens)**, **bulk CSV import**, and **CSV analytics export** (tokens excluded, formula-injection safe).
+- **Bulk Publisher & Unique Post Variations**: Publish Reels, Videos, Images, or Stories across selected or all profiles:
   - Resumable chunked local video upload (`rupload.facebook.com`) for *Facebook Login for Business* accounts, plus public HTTPS URL publishing for *Facebook Business* and *Instagram Login* accounts.
-  - Caption template tokens (`{username}`, `{handle}`, `{name}`, `{group}`, `{date}`, `{choice:a|b|c}`) with live character/hashtag/mention checks.
-  - Live `content_publishing_limit` quota check, stagger delay, bounded concurrency (1–5), exponential backoff retries, optional **Pre-Flight Check**, Pause/Resume from saved container checkpoints, and idempotency guards.
+  - **Tab 3 — Variations (Unique Posts)**: Rotate 8 curated color palettes, alternate Framed/Float overlays, rotate logo corners, cycle headings & CTAs, rotate `---`-separated caption templates + `{choice:a|b}` spintax, shuffle hashtag pools, optional subtle FFmpeg visual tweaks, shuffled posting order, and randomized `[Stagger Min..Stagger Max]` timing — with **`◀`/`▶`** live 9:16 preview cycling!
+  - Live `content_publishing_limit` quota check, stagger delay, bounded concurrency (1–10), exponential backoff retries, optional **Pre-Flight Check**, Pause/Resume from saved container checkpoints, and idempotency guards.
 - **Overlays & Frame Studio**: Wrap videos in a `1080×1920` **Framed Border** or float translucent badges over the video (heading, account bar, `"Follow {handle}"` pill CTA, custom PNG frames or corner logos), with **per-account custom overrides** and live 9:16 WYSIWYG preview. Image overlays bake natively via WPF; video overlays composite via **FFmpeg** (`winget install Gyan.FFmpeg`).
 - **Edit & Drafts**: Bulk-edit bio targets (`150` chars), default titles, `@mentions`, `#hashtags`, and poll prompts (A/B) across selected accounts, with 1-click **Copy Bio** and **Open IG**.
 - **Job Monitor & Ledger**: Live per-account state machine, container IDs, published media IDs, permalinks, HTTP/Meta error codes, timestamped timeline, and CSV audit export.

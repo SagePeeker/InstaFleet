@@ -332,6 +332,9 @@ public final class Models {
         public String syncServerUrl = "http://192.168.1.10:47821";
         public boolean syncIncludeTokens = true;
         public long lastSyncedWithPcMs;
+        public String instagramAppId = "";
+        public String metaAppId = "";
+        public String oauthRedirectUri = "https://localhost/instafleet-callback";
 
         public JSONObject toJson() throws JSONException {
             JSONObject o = new JSONObject();
@@ -342,6 +345,9 @@ public final class Models {
             o.put("syncServerUrl", syncServerUrl);
             o.put("syncIncludeTokens", syncIncludeTokens);
             o.put("lastSyncedWithPcMs", lastSyncedWithPcMs);
+            o.put("instagramAppId", instagramAppId);
+            o.put("metaAppId", metaAppId);
+            o.put("oauthRedirectUri", oauthRedirectUri);
             return o;
         }
 
@@ -355,6 +361,9 @@ public final class Models {
             s.syncServerUrl = o.optString("syncServerUrl", "http://192.168.1.10:47821");
             s.syncIncludeTokens = o.optBoolean("syncIncludeTokens", true);
             s.lastSyncedWithPcMs = o.optLong("lastSyncedWithPcMs");
+            s.instagramAppId = o.optString("instagramAppId");
+            s.metaAppId = o.optString("metaAppId");
+            s.oauthRedirectUri = o.optString("oauthRedirectUri", "https://localhost/instafleet-callback");
             return s;
         }
     }

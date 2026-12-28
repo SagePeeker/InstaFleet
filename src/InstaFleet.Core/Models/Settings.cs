@@ -5,6 +5,9 @@ public sealed class AppSettings
     public string GraphApiVersion { get; set; } = "v27.0";
     public string MetaAppId { get; set; } = string.Empty;
     public string EncryptedMetaAppSecret { get; set; } = string.Empty;
+    public string InstagramAppId { get; set; } = string.Empty;
+    public string EncryptedInstagramAppSecret { get; set; } = string.Empty;
+    public int OAuthCallbackPort { get; set; } = 47822;
 
     public int DefaultStaggerSeconds { get; set; } = 15;
     public int DefaultMaxConcurrency { get; set; } = 2;
@@ -23,4 +26,6 @@ public sealed class AppSettings
     public string EncryptedSyncCode { get; set; } = string.Empty;
     public bool SyncIncludeTokens { get; set; } = true;
     public DateTimeOffset? LastDeviceSyncAt { get; set; }
+
+    public bool HasCompletedSetupWizard { get; set; }
 }
