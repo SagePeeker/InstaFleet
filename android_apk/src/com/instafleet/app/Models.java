@@ -334,6 +334,7 @@ public final class Models {
         public long lastSyncedWithPcMs;
         public String instagramAppId = "";
         public String metaAppId = "";
+        public String unifiedLoginConfigId = "";
         public String oauthRedirectUri = "https://localhost/instafleet-callback";
 
         public JSONObject toJson() throws JSONException {
@@ -347,6 +348,7 @@ public final class Models {
             o.put("lastSyncedWithPcMs", lastSyncedWithPcMs);
             o.put("instagramAppId", instagramAppId);
             o.put("metaAppId", metaAppId);
+            o.put("unifiedLoginConfigId", unifiedLoginConfigId);
             o.put("oauthRedirectUri", oauthRedirectUri);
             return o;
         }
@@ -363,6 +365,7 @@ public final class Models {
             s.lastSyncedWithPcMs = o.optLong("lastSyncedWithPcMs");
             s.instagramAppId = o.optString("instagramAppId");
             s.metaAppId = o.optString("metaAppId");
+            s.unifiedLoginConfigId = o.optString("unifiedLoginConfigId");
             s.oauthRedirectUri = o.optString("oauthRedirectUri", "https://localhost/instafleet-callback");
             return s;
         }

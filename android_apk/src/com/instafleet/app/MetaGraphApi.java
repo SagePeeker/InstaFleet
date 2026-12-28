@@ -31,10 +31,20 @@ public final class MetaGraphApi {
         return "IG_LOGIN".equals(authProvider) ? "https://graph.instagram.com" : "https://graph.facebook.com";
     }
 
+    public static String normalizeVersion(String configured, boolean throwOnInvalid) {
+        String v = configured == null ? "" : configured.trim();
+        if (v.isEmpty()) return "v27.0";
+        if (!v.startsWith("v") && !v.startsWith("V") && Character.isDigit(v.charAt(0))) v = "v" + v;
+        if (!v.matches("^[vV]\\d+\\.\\d+$")) {
+            if (throwOnInvalid)
+                throw new IllegalArgumentException("Invalid Graph API Version '" + configured + "'. Use format like 'v27.0'.");
+            return "v27.0";
+        }
+        return "v" + v.substring(1);
+    }
+
     private static String version(String configured) {
-        if (configured == null || configured.trim().isEmpty()) return "v27.0";
-        String v = configured.trim();
-        return v.startsWith("v") ? v : "v" + v;
+        return normalizeVersion(configured, false);
     }
 
     private static String enc(String v) throws Exception {
@@ -50,12 +60,23 @@ public final class MetaGraphApi {
     }
 
     public static String buildOAuthUrl(String authProvider, String appId, String redirectUri, String apiVersion) throws Exception {
+        return buildOAuthUrl(authProvider, appId, redirectUri, apiVersion, "");
+    }
+
+    public static String buildOAuthUrl(String authProvider, String appId, String redirectUri, String apiVersion, String unifiedConfigId) throws Exception {
         String ver = version(apiVersion);
         if ("IG_LOGIN".equals(authProvider)) {
             return "https://api.instagram.com/oauth/authorize"
                     + "?client_id=" + enc(appId.trim())
                     + "&redirect_uri=" + enc(redirectUri.trim())
                     + "&scope=" + enc("instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments,instagram_business_manage_insights")
+                    + "&response_type=code";
+        }
+        if (unifiedConfigId != null && !unifiedConfigId.trim().isEmpty()) {
+            return "https://www.facebook.com/" + ver + "/dialog/oauth"
+                    + "?client_id=" + enc(appId.trim())
+                    + "&config_id=" + enc(unifiedConfigId.trim())
+                    + "&redirect_uri=" + enc(redirectUri.trim())
                     + "&response_type=code";
         }
         return "https://www.facebook.com/" + ver + "/dialog/oauth"
@@ -108,15 +129,17 @@ public final class MetaGraphApi {
             String shortTok = r1.optString("access_token");
             if (shortTok.isEmpty()) throw new IllegalStateException("No token returned by Facebook.");
             longToken = shortTok;
-            try {
-                JSONObject r2 = request("GET",
-                        "https://graph.facebook.com/" + ver + "/oauth/access_token?grant_type=fb_exchange_token&client_id=" + enc(appId.trim())
-                                + "&client_secret=" + enc(appSecret.trim())
-                                + "&fb_exchange_token=" + enc(shortTok),
-                        null, appSecret);
-                String lt = r2.optString("access_token");
-                if (!lt.isEmpty()) longToken = lt;
-            } catch (Exception ignored) {}
+            if (r1.optLong("expires_in", 0) > 0) {
+                try {
+                    JSONObject r2 = request("GET",
+                            "https://graph.facebook.com/" + ver + "/oauth/access_token?grant_type=fb_exchange_token&client_id=" + enc(appId.trim())
+                                    + "&client_secret=" + enc(appSecret.trim())
+                                    + "&fb_exchange_token=" + enc(shortTok),
+                            null, appSecret);
+                    String lt = r2.optString("access_token");
+                    if (!lt.isEmpty()) longToken = lt;
+                } catch (Exception ignored) {}
+            }
         }
         return resolveAccountsFromToken(authProvider, longToken, apiVersion);
     }

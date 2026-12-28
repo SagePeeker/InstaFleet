@@ -737,7 +737,7 @@ public final class MainActivity extends Activity {
     // ==================== TAB 4: SETTINGS, LINKED & SYNC ====================
     private void renderSettingsTab() {
         contentContainer.addView(UiHelpers.heading(this, "Settings, Linked & Sync"));
-        contentContainer.addView(UiHelpers.muted(this, "Zero demo data. OAuth tokens encrypted in Android Keystore (AES-256-GCM).", 12));
+        contentContainer.addView(UiHelpers.muted(this, "v2.3.0 • Accounts & Keystore tokens preserved safely on upgrade (.bak recovery).", 11.5f));
         contentContainer.addView(UiHelpers.spacer(this, 10));
 
         // Windows <-> Android Encrypted Sync Card
@@ -800,7 +800,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             try {
-                String url = MetaGraphApi.buildOAuthUrl(linkProvider, appId, settings.oauthRedirectUri, settings.graphApiVersion);
+                String url = MetaGraphApi.buildOAuthUrl(linkProvider, appId, settings.oauthRedirectUri, settings.graphApiVersion, settings.unifiedLoginConfigId);
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                 toast("Sign in on Instagram, then copy the redirected URL (with ?code=...) below.");
             } catch (Exception ex) {
@@ -878,8 +878,9 @@ public final class MainActivity extends Activity {
         EditText verBox = UiHelpers.input(this, "Graph API Version (e.g. v27.0)", settings.graphApiVersion, false);
         EditText igAppIdBox = UiHelpers.input(this, "Instagram App ID (for Browser Login)", settings.instagramAppId, false);
         EditText igSecretBox = UiHelpers.input(this, "Instagram App Secret (encrypted, optional)", "", true);
-        EditText fbAppIdBox = UiHelpers.input(this, "Facebook App ID (for FB Business Login)", settings.metaAppId, false);
+        EditText fbAppIdBox = UiHelpers.input(this, "Facebook App ID (Unified / FB Business)", settings.metaAppId, false);
         EditText fbSecretBox = UiHelpers.input(this, "Facebook App Secret (encrypted, optional)", "", true);
+        EditText configIdBox = UiHelpers.input(this, "Unified Login Config ID (optional)", settings.unifiedLoginConfigId, false);
         EditText redirBox = UiHelpers.input(this, "OAuth Redirect URI", settings.oauthRedirectUri, false);
         EditText stBox = UiHelpers.input(this, "Default Stagger (seconds)", String.valueOf(settings.defaultStaggerSeconds), false);
         stBox.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -896,6 +897,7 @@ public final class MainActivity extends Activity {
         cfg.addView(igSecretBox);
         cfg.addView(fbAppIdBox);
         cfg.addView(fbSecretBox);
+        cfg.addView(configIdBox);
         cfg.addView(redirBox);
         cfg.addView(stBox);
         cfg.addView(qChk);
@@ -903,9 +905,17 @@ public final class MainActivity extends Activity {
 
         Button saveCfg = UiHelpers.secondaryButton(this, "Save Settings");
         saveCfg.setOnClickListener(v -> {
-            settings.graphApiVersion = verBox.getText().toString().trim().isEmpty() ? "v27.0" : verBox.getText().toString().trim();
+            String rawVer = verBox.getText().toString().trim();
+            try {
+                settings.graphApiVersion = MetaGraphApi.normalizeVersion(rawVer, true);
+                verBox.setText(settings.graphApiVersion);
+            } catch (Exception ex) {
+                toast(ex.getMessage());
+                return;
+            }
             settings.instagramAppId = igAppIdBox.getText().toString().trim();
             settings.metaAppId = fbAppIdBox.getText().toString().trim();
+            settings.unifiedLoginConfigId = configIdBox.getText().toString().trim();
             settings.oauthRedirectUri = redirBox.getText().toString().trim().isEmpty() ? "https://localhost/instafleet-callback" : redirBox.getText().toString().trim();
             try {
                 if (!igSecretBox.getText().toString().trim().isEmpty()) vault.saveToken("__ig_app_secret", igSecretBox.getText().toString().trim());
@@ -1264,20 +1274,15 @@ public final class MainActivity extends Activity {
             return;
         }
         try {
-            Models.IgAccount a = new Models.IgAccount();
-            a.igUserId = igId;
-            a.username = username.replace("@", "");
-            a.displayName = a.username;
-            a.group = group.isEmpty() ? "Brands" : group;
-            a.authProvider = linkProvider;
-            a.health = "Unknown";
-            a.updatedAtMs = System.currentTimeMillis();
-            deletedIgUserIds.remove(igId);
-            vault.saveToken(a.id, token);
-            accounts.add(0, a);
+            MetaGraphApi.ResolvedAccount r = new MetaGraphApi.ResolvedAccount();
+            r.igUserId = igId;
+            r.username = username.replace("@", "").trim();
+            r.displayName = r.username;
+            r.accessToken = token;
+            upsertResolvedAccount(r, group.isEmpty() ? "Brands" : group, linkProvider);
             saveState();
             renderActiveTab();
-            toast("Linked " + a.handle() + " (encrypted in Android Keystore).");
+            toast("Connected @" + r.username + " (encrypted in Android Keystore).");
         } catch (Exception ex) {
             toast("Keystore error: " + ex.getMessage());
         }
@@ -1750,21 +1755,39 @@ public final class MainActivity extends Activity {
             root.put("jobs", jArr);
 
             File f = stateFile();
+            File bak = new File(getFilesDir(), "instafleet_state_v2.json.bak");
             File tmp = new File(getFilesDir(), "instafleet_state_v2.json.tmp");
             try (FileOutputStream fos = new FileOutputStream(tmp)) {
                 fos.write(root.toString().getBytes(StandardCharsets.UTF_8));
                 fos.getFD().sync();
             }
+            if (f.exists() && f.length() > 2) {
+                try (FileInputStream fis = new FileInputStream(f); FileOutputStream fos = new FileOutputStream(bak)) {
+                    byte[] copyBuf = new byte[8192];
+                    int n;
+                    while ((n = fis.read(copyBuf)) > 0) fos.write(copyBuf, 0, n);
+                    fos.getFD().sync();
+                } catch (Exception ignored) {}
+            }
             if (!tmp.renameTo(f)) {
-                try (FileOutputStream fos = new FileOutputStream(f)) { fos.write(root.toString().getBytes(StandardCharsets.UTF_8)); }
+                try (FileOutputStream fos = new FileOutputStream(f)) {
+                    fos.write(root.toString().getBytes(StandardCharsets.UTF_8));
+                    fos.getFD().sync();
+                }
                 tmp.delete();
             }
         } catch (Exception ignored) {}
     }
 
     private void loadState() {
-        File f = stateFile();
-        if (!f.exists()) return;
+        File primary = stateFile();
+        File bak = new File(getFilesDir(), "instafleet_state_v2.json.bak");
+        if (tryLoadStateFile(primary)) return;
+        tryLoadStateFile(bak);
+    }
+
+    private boolean tryLoadStateFile(File f) {
+        if (!f.exists() || f.length() == 0) return false;
         try {
             byte[] buf = new byte[(int) f.length()];
             try (FileInputStream fis = new FileInputStream(f)) {
@@ -1777,6 +1800,8 @@ public final class MainActivity extends Activity {
             }
             JSONObject root = new JSONObject(new String(buf, StandardCharsets.UTF_8));
             settings = Models.AppSettings.fromJson(root.optJSONObject("settings"));
+            // Auto-heal accidental Graph API version typos (e.g. kv27.0 -> v27.0)
+            settings.graphApiVersion = MetaGraphApi.normalizeVersion(settings.graphApiVersion, false);
             deletedIgUserIds = new ArrayList<>();
             JSONArray delArr = root.optJSONArray("deletedIgUserIds");
             if (delArr != null) for (int i = 0; i < delArr.length(); i++) deletedIgUserIds.add(delArr.optString(i));
@@ -1792,6 +1817,9 @@ public final class MainActivity extends Activity {
             jobs = new ArrayList<>();
             JSONArray jArr = root.optJSONArray("jobs");
             if (jArr != null) for (int i = 0; i < jArr.length(); i++) jobs.add(Models.PublishJob.fromJson(jArr.getJSONObject(i)));
-        } catch (Exception ignored) {}
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 }
